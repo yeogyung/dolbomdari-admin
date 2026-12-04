@@ -121,6 +121,13 @@ export function dayLabel(date: string | null | undefined): string {
   return `${m}/${d}(${WEEKDAY[w]})`
 }
 
+/** 시각(ISO) → 서울 날짜 'YYYY-MM-DD'. 없으면 '' */
+export function seoulDateOf(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d)
+}
+
 /** 'YYYY-MM' 이나 'YYYY-MM-01' → 「2026년 11월」 */
 export function monthLabel(month: string): string {
   return `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
@@ -137,6 +144,29 @@ export function monthEnd(month: string): string {
   const m = Number(month.slice(5, 7))
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
   return `${month.slice(0, 7)}-${String(last).padStart(2, '0')}`
+}
+
+/**
+ * HR 화면의 달 — 다음 달부터 지난 10달까지 12개, 값은 'YYYY-MM'. 시니어가 4주 앞까지 휴가를 신청하므로 다음 달이 있어야
+ * 그 신청을 처리할 수 있다
+ */
+export function hrMonths(today: string): { label: string; value: string }[] {
+  let y = Number(today.slice(0, 4))
+  let m = Number(today.slice(5, 7)) + 1
+  if (m === 13) {
+    m = 1
+    y++
+  }
+  const out: { label: string; value: string }[] = []
+  for (let i = 0; i < 12; i++) {
+    out.push({ label: `${y}년 ${m}월`, value: `${y}-${String(m).padStart(2, '0')}` })
+    m--
+    if (m === 0) {
+      m = 12
+      y--
+    }
+  }
+  return out
 }
 
 // ── 권한으로 고를 것

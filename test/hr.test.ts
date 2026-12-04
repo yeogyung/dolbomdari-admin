@@ -4,6 +4,7 @@ import type { HrAccess, HrAttendanceReview, HrBatch, HrEntry, HrScheduleRequest,
 import {
   dayLabel,
   hrErrorMessage,
+  hrMonths,
   hrSetupErrorMessage,
   hrSetupUnsupported,
   institutionsWith,
@@ -13,6 +14,7 @@ import {
   payrollMonth,
   scheduleActions,
   scheduleLine,
+  seoulDateOf,
   withdrawnBySenior,
   won,
 } from '../app/utils/hr'
@@ -125,6 +127,16 @@ describe('표기', () => {
     expect(payrollMonth('2026-11')).toBe('2026-11-01')
     expect(monthEnd('2026-02')).toBe('2026-02-28')
     expect(monthEnd('2028-02-01')).toBe('2028-02-29')
+    expect(seoulDateOf('2026-11-30T15:30:00Z')).toBe('2026-12-01')
+    expect(seoulDateOf(null)).toBe('')
+  })
+
+  it('HR 달 — 다음 달부터 12개, 해가 넘어가도', () => {
+    const months = hrMonths('2026-12-05')
+    expect(months.length).toBe(12)
+    expect(months.slice(0, 3).map((m) => m.value)).toEqual(['2027-01', '2026-12', '2026-11'])
+    expect(months[0]!.label).toBe('2027년 1월')
+    expect(months.at(-1)!.value).toBe('2026-02')
   })
 })
 
@@ -294,17 +306,18 @@ describe('급여 계산 — 서버와 같은 식', () => {
 
 describe('사람별 검토 검사', () => {
   const preview = payPreview({ minutes: 600, hourlyRate: 10000, educationMinutes: 0, educationRate: 0, adjustments: [] })
-  const ok = { educationMinutes: 0, educationRate: 0, adjustments: [], subsidyWon: 100000 }
+  const ok = { educationMinutes: 0, educationRate: 0, adjustments: [], earnedRevenueWon: 0 }
 
-  it('서버 검사와 같다 — 교육 시간이 있으면 시급, 항목 이름·금액, 공제·보조금은 총액 안', () => {
+  it('서버 검사와 같다 — 교육 시간이 있으면 시급, 항목 이름·금액, 공제·자체 수익은 총액 안', () => {
     expect(entryFormError(ok, preview)).toBeNull()
     expect(entryFormError({ ...ok, educationMinutes: 60 }, preview)).toContain('교육 시급')
     expect(entryFormError({ ...ok, adjustments: [{ kind: 'addition', label: ' ', amountWon: 1 }] }, preview)).toContain('이름')
     expect(entryFormError({ ...ok, adjustments: [{ kind: 'addition', label: '수당', amountWon: -1 }] }, preview)).toContain('수당')
     const overDeduct = payPreview({ minutes: 60, hourlyRate: 10000, educationMinutes: 0, educationRate: 0, adjustments: [{ kind: 'deduction', label: '공제', amountWon: 20000 }] })
-    expect(entryFormError({ ...ok, subsidyWon: 0, adjustments: [{ kind: 'deduction', label: '공제', amountWon: 20000 }] }, overDeduct)).toContain('공제')
-    expect(entryFormError({ ...ok, subsidyWon: 100001 }, preview)).toContain('보조금')
-    expect(entryFormError({ ...ok, subsidyWon: null }, preview)).toContain('보조금')
+    expect(entryFormError({ ...ok, adjustments: [{ kind: 'deduction', label: '공제', amountWon: 20000 }] }, overDeduct)).toContain('공제')
+    expect(entryFormError({ ...ok, earnedRevenueWon: 100000 }, preview)).toBeNull()
+    expect(entryFormError({ ...ok, earnedRevenueWon: 100001 }, preview)).toContain('자체 수익')
+    expect(entryFormError({ ...ok, earnedRevenueWon: null }, preview)).toContain('자체 수익')
   })
 })
 

@@ -69,11 +69,15 @@ export const WON_MAX = 9_999_999_999
 export const EDUCATION_MINUTES_MAX = 44_640
 export const RATE_MAX = 10_000_000
 
+/**
+ * 사람별 검토 입력. 총액은 보조금 + 자체 수익이어야 한다(테이블 check). 공공형은 모두 보조금이라 자체 수익을 적고
+ * 보조금은 총액에서 뺀 나머지로 둔다
+ */
 export type EntryForm = {
   educationMinutes: number | null
   educationRate: number | null
   adjustments: HrAdjustment[]
-  subsidyWon: number | null
+  earnedRevenueWon: number | null
 }
 
 const intIn = (v: number | null, max: number): v is number =>
@@ -91,12 +95,12 @@ export function entryFormError(f: EntryForm, preview: PayPreview): string | null
     if (!intIn(a.amountWon, WON_MAX)) return `「${label}」 금액을 0원 이상 정수로 적어 주세요.`
   }
   if (preview.deductions > preview.gross) return '공제 합계가 총액보다 큽니다.'
-  if (!intIn(f.subsidyWon, WON_MAX)) return '보조금을 0원 이상 정수로 적어 주세요.'
-  if (f.subsidyWon > preview.gross) return '보조금이 총액보다 큽니다.'
+  if (!intIn(f.earnedRevenueWon, WON_MAX)) return '자체 수익을 0원 이상 정수로 적어 주세요.'
+  if (f.earnedRevenueWon > preview.gross) return '자체 수익이 총액보다 큽니다.'
   return null
 }
 
-export type RosterRow = {
+export type HrRosterRow = {
   directoryId: string
   name: string
   entry: HrEntry | null
@@ -105,9 +109,9 @@ export type RosterRow = {
 }
 
 /** 명단의 사람마다 검토 행을 붙이고, 명단 밖 검토 행은 뒤에 붙인다. 서버는 둘이 같아야 제출을 받는다(`hr_incomplete_roster`) */
-export function rosterRows(roster: HrPerson[], entries: HrEntry[]): RosterRow[] {
+export function rosterRows(roster: HrPerson[], entries: HrEntry[]): HrRosterRow[] {
   const byPerson = new Map(entries.map((e) => [e.directory_id, e]))
-  const rows: RosterRow[] = roster.map((p) => ({
+  const rows: HrRosterRow[] = roster.map((p) => ({
     directoryId: p.id,
     name: p.name,
     entry: byPerson.get(p.id) ?? null,
