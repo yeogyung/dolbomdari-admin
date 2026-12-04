@@ -22,6 +22,7 @@ describe('getApps', () => {
       '/senior/attendance-requests',
       '/senior/holidays',
       '/senior/reports',
+      '/senior/hr/worksite',
       '/senior/notices',
       '/senior/chat',
       '/senior/faqs',
@@ -44,7 +45,7 @@ describe('getApps', () => {
   // QA 2026-11-02 PARTNER-04 — 첫 화면이 근무지 목록이었다. 담당 근무지의 오늘 출결로 연다.
   it('수요처 계정은 근무지·근무표(읽기)·출퇴근 기록을 보고 첫 화면은 출퇴근 기록이다', () => {
     expect(getApps('worksite')[0]!.home).toBe('/senior/attendance')
-    expect(paths('worksite')).toEqual(['/senior/worksites', '/senior/roster', '/senior/attendance'])
+    expect(paths('worksite')).toEqual(['/senior/worksites', '/senior/roster', '/senior/attendance', '/senior/hr/worksite'])
   })
 
   it('대시보드·리포트는 master·담당자 메뉴에만 있다', () => {
@@ -212,5 +213,31 @@ describe('phoneHome', () => {
 
   it('출퇴근 기록 메뉴가 없는 기관 관리자는 바로가기가 없다', () => {
     expect(phoneHome('org')).toBeNull()
+  })
+})
+
+// HR(2026-12-05) — 담당 화면만 담당자·수요처에게, 승인·지급·설정은 master 에게. 휴대폰 폭에서는 열지 않는다
+describe('HR 화면', () => {
+  const HR = ['/senior/hr/worksite', '/senior/hr/approval', '/senior/hr/finance', '/senior/hr/setup']
+
+  it('master 메뉴에 넷 다 있고, 담당자·수요처 메뉴에는 HR 근무지만 있다', () => {
+    expect(HR.every((p) => paths('master').includes(p))).toBe(true)
+    for (const role of ['manager', 'worksite'] as const) {
+      expect(paths(role).filter((p) => p.startsWith('/senior/hr'))).toEqual(['/senior/hr/worksite'])
+    }
+  })
+
+  it('담당자·수요처는 HR 근무지만 들어가고, 승인·지급·설정은 막는다', () => {
+    for (const role of ['manager', 'worksite'] as const) {
+      expect(roleAllows(role, '/senior/hr/worksite')).toBe(true)
+      for (const p of ['/senior/hr', '/senior/hr/approval', '/senior/hr/finance', '/senior/hr/setup']) {
+        expect(roleAllows(role, p)).toBe(false)
+      }
+    }
+    for (const p of HR) expect(roleAllows('master', p)).toBe(true)
+  })
+
+  it('휴대폰 폭에서는 HR 화면을 열지 않는다', () => {
+    for (const p of HR) expect(phoneAllows(p)).toBe(false)
   })
 })

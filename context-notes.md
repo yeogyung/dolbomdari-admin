@@ -437,3 +437,17 @@
 - **대응**: 정상 화면과 같은 값으로 — 테두리 `border-hairline`, 흰 면 `bg-white`, 옅은 회색 면 `bg-surface-soft`(운영관리자 채팅 말풍선·목록
   hover 와 같다). 빌드·타입 검사로는 못 잡는 실수라 `test/themeTokens.test.ts` 로 막는다 — 템플릿의 bg·text·border·ring·divide·outline 색이
   main.css `@theme`·Tailwind 기본 팔레트·Nuxt UI 의미 색 밖이면 실패한다.
+
+## HR 어드민 (2026-12-05)
+
+- **배경**: HR 서버는 담당(operator)·승인(approver)·회계(accountant) 처리 API 를 앱 함수 `/dbo/hr/*` 에 열어 두었지만 쓰는 화면이 없었다.
+  기관·HR 근무지·권한을 넣는 길도 없어 서버에 master 전용 설정 API(`dbo-admin /hr/*`, 브랜치 `feat/hr-admin-setup`)를 함께 만들었다.
+  Figma 시안은 없다 — 기존 어드민 화면 모양(DataTable·AppModal·PillSelect)을 따른다.
+- **A1 화면 넷, 주소는 서로의 앞부분이 아니게**: `/senior/hr/worksite`(담당) · `/senior/hr/approval` · `/senior/hr/finance` · `/senior/hr/setup`.
+  `/senior/hr` 하나를 담당 화면으로 두면 사이드바 활성 판정(앞부분 일치)과 담당자 라우트 가드가 승인·회계 화면까지 함께 잡는다.
+- **A2 담당 화면은 탭 하나에 세 일**: 근무일 변경·출결 대조·급여는 모두 「근무지 + 달」 한 번의 `worksite_month` 조회로 그린다. 근무지·달을
+  탭마다 다시 고르지 않게 한 화면에 둔다.
+- **A3 처리 호출은 앱 함수 그대로**: 권한은 서버가 `dbo_hr_access` 로 판정한다. 화면은 `access` 조회로 고를 수 있는 근무지·기관만 보인다.
+  설정만 `dbo-admin`(master 자격)이다.
+- **A4 메뉴**: master 는 넷 다. 담당자·수요처는 「HR 근무지」만 열고, `access` 에 담당 권한이 없으면 메뉴에서 숨긴다(조회 실패면 보인다 —
+  못 읽었다고 일을 막지 않는다). 승인·회계는 판정 함수가 master 만 받는다.

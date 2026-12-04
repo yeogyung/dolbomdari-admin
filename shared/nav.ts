@@ -64,6 +64,12 @@ function jobsApp(): AppNav {
  */
 export const ATTENDANCE_REQUESTS_PATH = '/senior/attendance-requests'
 
+/**
+ * HR(근무·급여, 2026-12-05) — 담당 화면. 담당자·수요처에게는 이 화면 하나만 열고, HR 담당 권한이 없으면 사이드바가 숨긴다(`AppSidebar`).
+ * 승인·지급·설정은 서버가 운영관리자(master)만 받는다. 주소가 서로의 앞부분이 아니게 둔다 — 활성 메뉴 판정이 앞부분 일치다
+ */
+export const HR_WORKSITE_PATH = '/senior/hr/worksite'
+
 // 시니어 출퇴근·채팅 앱 — dbo-admin API 연동
 const seniorApp: AppNav = {
   key: 'senior',
@@ -82,6 +88,15 @@ const seniorApp: AppNav = {
         { label: '조정 요청', icon: 'i-lucide-clipboard-check', to: ATTENDANCE_REQUESTS_PATH },
         { label: '휴무 관리', icon: 'i-lucide-calendar-off', to: '/senior/holidays' },
         { label: '리포트', icon: 'i-lucide-chart-column', to: '/senior/reports' },
+      ],
+    },
+    {
+      label: '근무·급여(HR)',
+      items: [
+        { label: 'HR 근무지', icon: 'i-lucide-calendar-clock', to: HR_WORKSITE_PATH },
+        { label: '급여 승인', icon: 'i-lucide-badge-check', to: '/senior/hr/approval' },
+        { label: '지급·명세서', icon: 'i-lucide-wallet', to: '/senior/hr/finance' },
+        { label: 'HR 설정', icon: 'i-lucide-settings-2', to: '/senior/hr/setup' },
       ],
     },
     {
@@ -130,10 +145,10 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
     ]
   }
 
-  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서
+  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서·HR 근무지
   if (role === 'manager') return [seniorOnly([...MANAGER_EXACT_PATHS, ...MANAGER_PATHS], '/senior/attendance')]
 
-  // 수요처 담당자 — 근무지·근무표(읽기만)·출퇴근 기록. 첫 화면은 오늘 출결이다(QA 2026-11-02 PARTNER-04)
+  // 수요처 담당자 — 근무지·근무표(읽기만)·출퇴근 기록·HR 근무지. 첫 화면은 오늘 출결이다(QA 2026-11-02 PARTNER-04)
   return [seniorOnly(WORKSITE_PATHS, '/senior/attendance')]
 }
 
@@ -159,6 +174,8 @@ const MANAGER_EXACT_PATHS = [
   '/senior/chat',
   '/senior/documents',
   '/senior/documents/new',
+  // HR 담당 화면(2026-12-05) — 권한은 서버가 HR 권한 행으로 판정한다
+  HR_WORKSITE_PATH,
 ]
 
 /** 연 화면 아래에서도 담당자에게 막는 주소 — 문자 실패 모아 보기는 전체 발송 기록이라 master 몫이다 */
@@ -177,7 +194,7 @@ export function managerAllows(path: string): boolean {
  * 「등록된 … 없습니다」 빈 화면으로 열렸다. 데이터는 서버가 막지만 화면이 이유 없이 비어 보인다.
  * 메뉴 순서가 곧 이 배열 순서다 — 시니어 앱 메뉴 정의 순서를 따른다.
  */
-const WORKSITE_PATHS = ['/senior/worksites', '/senior/roster', '/senior/attendance']
+const WORKSITE_PATHS = ['/senior/worksites', '/senior/roster', '/senior/attendance', HR_WORKSITE_PATH]
 
 /** 수요처 담당자가 이 경로에 들어갈 수 있는가 */
 export function worksiteAllows(path: string): boolean {
