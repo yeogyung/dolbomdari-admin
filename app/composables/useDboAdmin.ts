@@ -33,6 +33,7 @@ import type {
   DocumentVersionCreated,
   MonthlyReport,
 } from '~/types/dbo'
+import type { HrPermission, HrSetup } from '~/types/hr'
 import type { DocumentCreateBody } from '~/utils/documentImport'
 import type { Roster } from '~/utils/roster'
 import type { RoomFilterQuery } from '~/utils/roomFilters'
@@ -349,5 +350,24 @@ export function useDboAdmin() {
     /** `programId` 를 주면 그 사업으로 좁힌 리포트(QA 2026-11-25 266행). 없으면 기관 전체 */
     getMonthlyReport: (month: string, programId?: string) =>
       req<MonthlyReport>('/reports/monthly', { query: programId ? { month, programId } : { month } }),
+
+    /* HR 설정 — master 전용(서버 2026-12-05 `feat/hr-admin-setup`). 옛 서버는 404 */
+    hrSetup: () => req<HrSetup>('/hr/setup'),
+    createHrInstitution: (name: string) => req<{ id: string }>('/hr/institutions', { method: 'POST', body: { name } }),
+    renameHrInstitution: (id: string, name: string) =>
+      req<{ ok: true }>(`/hr/institutions/${id}`, { method: 'PATCH', body: { name } }),
+    /** HR 근무지·권한이 걸려 있으면 409 in_use */
+    deleteHrInstitution: (id: string) => req<{ ok: true }>(`/hr/institutions/${id}`, { method: 'DELETE' }),
+    /** 기관·사업은 뒤에 바꾸지 않는다. 근무지에 사업이 적혀 있으면 그 사업이어야 한다(400 program_mismatch) */
+    addHrWorksite: (body: { worksiteId: string; institutionId: string; programId: string }) =>
+      req<{ worksiteId: string }>('/hr/worksites', { method: 'POST', body }),
+    setHrWorksiteEnabled: (worksiteId: string, enabled: boolean) =>
+      req<{ ok: true }>(`/hr/worksites/${worksiteId}`, { method: 'PATCH', body: { enabled } }),
+    /** 권한·신청·급여가 걸려 있으면 409 in_use — 그때는 끈다 */
+    removeHrWorksite: (worksiteId: string) => req<{ ok: true }>(`/hr/worksites/${worksiteId}`, { method: 'DELETE' }),
+    /** 같은 권한이 이미 있으면 그 행을 200 `duplicate: true` 로 준다 */
+    grantHrAccess: (body: { profileId: string; institutionId: string; permission: HrPermission; worksiteId: string | null }) =>
+      req<{ id: string; duplicate?: true }>('/hr/access', { method: 'POST', body }),
+    revokeHrAccess: (id: string) => req<{ ok: true }>(`/hr/access/${id}`, { method: 'DELETE' }),
   }
 }
