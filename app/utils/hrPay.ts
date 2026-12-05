@@ -145,6 +145,8 @@ export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
   if (p.state !== 'ready' && p.state !== 'changed_after_confirm' && p.state !== 'confirmed') {
     return '지금 상태에서는 확정할 수 없습니다. 새로고침해 상태를 확인해 주세요.'
   }
+  // 서버는 실수령액이 0원 아래면 `hr_invalid_amount` 로 거절한다. 명세서를 먼저 올리고 거절당하지 않게 여기서 막는다.
+  if (p.netWon !== null && p.netWon < 0) return '공제가 지급보다 많아 실수령액이 0원 아래입니다. 지급·공제 항목을 확인해 주세요.'
   if (!f.payDate) return '지급일을 골라 주세요.'
   if (!f.file) return '기관이 확인한 개인 명세서 PDF를 골라 주세요.'
   if ((p.confirmation || p.state === 'confirmed') && !f.reason.trim()) return '확정본을 교체하는 사유를 적어 주세요.'

@@ -13,9 +13,12 @@ const route = useRoute()
 const router = useRouter()
 
 const months = hrMonths(todaySeoul())
-/** 주소의 달(개인 상세에서 돌아올 때)이 고를 수 있는 달이면 그것, 아니면 이번 달 — 목록 첫째는 다음 달이다 */
+/**
+ * 주소의 달(개인 상세에서 돌아올 때)이 고를 수 있는 달이면 그것, 아니면 지난달이다. M월 급여는 M+1월에 처리한다.
+ * 목록 첫째는 다음 달, 둘째는 이번 달이다.
+ */
 const queryMonth = String(route.query.month ?? '')
-const month = ref(months.some((m) => m.value === queryMonth) ? queryMonth : months[1]!.value)
+const month = ref(months.some((m) => m.value === queryMonth) ? queryMonth : months[2]!.value)
 const worksiteId = ref('')
 const institutions = computed(() => institutionsWith(hrAccess.access.value ?? [], 'payroll_manager'))
 const accessReady = ref(false)
@@ -106,7 +109,9 @@ function personLink(r: HrPayrollRow) {
 /** 확인 근무 밑에 붙일 까닭 — 인정 분이 없는 줄만. 확인 필요 근무가 없는데 인정 분이 없으면 그 달 근무 행이 하나도 없다(서버 `person_month`) */
 function minutesNote(r: HrPayrollRow): string | null {
   if (r.recognizedMinutes !== null) return null
-  return r.checkCount > 0 ? `확인 필요 근무 ${r.checkCount}건` : '이 달 근무 기록 없음'
+  if (r.checkCount === 0) return '이 달 근무 기록 없음'
+  // 이번 달은 아직 오지 않은 근무일(예정)도 확인 필요로 센다(서버 `person_month`).
+  return month.value === months[1]!.value ? `확인 필요 근무 ${r.checkCount}건(이번 달 남은 근무일 포함)` : `확인 필요 근무 ${r.checkCount}건`
 }
 
 onMounted(async () => {

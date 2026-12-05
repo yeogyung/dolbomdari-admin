@@ -24,7 +24,7 @@ const KIND_OPTIONS = [
 ]
 const KIND_LABELS: Record<HrPayItem['kind'], string> = { addition: '추가 지급', deduction: '공제' }
 
-/** 금액 칸은 type=number 라 입력하면 number, 비우면 '' 가 온다 — `parseAmountWon` 이 둘 다 받는다 */
+/** 금액 칸은 글자 칸(숫자 자판)이라 문자열이 온다. number 칸은 마우스 휠로 값이 몰래 바뀌어 쓰지 않는다. `parseAmountWon` 이 정수로 바꾼다. */
 const emptyForm = () => ({ kind: null as HrPayItem['kind'] | null, label: '', amount: '' as string | number | null, reason: '' })
 const form = ref(emptyForm())
 const error = ref('')
@@ -187,7 +187,7 @@ function setNoItems(value: boolean) {
         <TextField v-model="form.label" :maxlength="ITEM_LABEL_MAX" :disabled="busy" />
       </FormField>
       <FormField label="금액(원)" required>
-        <TextField v-model="form.amount" type="number" :disabled="busy" />
+        <TextField v-model="form.amount" inputmode="numeric" :disabled="busy" />
       </FormField>
       <FormField label="사유·확인 근거" required class="sm:col-span-2">
         <AppTextarea v-model="form.reason" :rows="2" :maxlength="ITEM_REASON_MAX" :disabled="busy" />

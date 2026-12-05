@@ -208,7 +208,7 @@ onMounted(async () => {
           <h2 class="text-base font-semibold text-body">{{ selected.worksiteName }}</h2>
           <FormField label="급여월"><TextField :model-value="monthLabel(month)" readonly /></FormField>
           <FormField label="기본 시급(원)" required>
-            <TextField v-model="rateInput" type="number" />
+            <TextField v-model="rateInput" inputmode="numeric" />
           </FormField>
           <FormField label="설정·변경 사유" required>
             <AppTextarea v-model="reason" :rows="3" :maxlength="REASON_MAX" />

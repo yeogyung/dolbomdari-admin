@@ -377,6 +377,11 @@ describe('사람별 급여', () => {
     expect(canConfirm(month({ state: 'confirmed' }), ok)).toContain('사유')
   })
 
+  it('실수령액이 0원 아래면 명세서를 올리기 전에 막는다 — 서버가 hr_invalid_amount 로 거절한다', () => {
+    expect(canConfirm(month({ deductionWon: 800000, netWon: -70000 }), ok)).toContain('실수령액')
+    expect(canConfirm(month({ deductionWon: 730000, netWon: 0 }), ok)).toBeNull()
+  })
+
   it('서버에 보낼 기대값 — 항목 id 는 정렬한다', () => {
     const items = [
       { id: 'i-c', kind: 'deduction' as const, label: 'a', amountWon: 1, reason: 'r', createdAt: '' },
