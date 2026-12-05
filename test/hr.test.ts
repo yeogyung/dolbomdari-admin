@@ -24,6 +24,7 @@ import {
 import {
   HR_STATE_LABELS,
   needsCheck,
+  needsReviewNow,
   reviewDefault,
   reviewFormError,
   reviewMinutes,
@@ -230,6 +231,14 @@ describe('출결 확인 상태', () => {
     expect(needsCheck('future')).toBe(true)
     expect(needsCheck('stale')).toBe(true)
     expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsCheck).length).toBe(10)
+  })
+
+  it('지금 검토할 기록 — 확인 필요에서 아직 오지 않은 날(예정)만 뺀다', () => {
+    expect(needsReviewNow('future')).toBe(false)
+    expect(needsReviewNow('no_record')).toBe(true)
+    expect(needsReviewNow('stale')).toBe(true)
+    expect(needsReviewNow('auto')).toBe(false)
+    expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsReviewNow).length).toBe(9)
   })
 })
 

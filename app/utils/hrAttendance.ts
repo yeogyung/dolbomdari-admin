@@ -35,6 +35,14 @@ export function needsCheck(state: HrShiftState): boolean {
   return !READY_STATES.has(state)
 }
 
+/**
+ * 출결 확인 탭에서 지금 검토할 기록인가 — 확인 필요에서 아직 오지 않은 날(예정)을 뺀다. 예정 행은 [검토]가 없고 서버도 막아,
+ * 배지 수와 처음 필터에 넣으면 이번 달 남은 날이 모두 할 일처럼 보인다. 급여 판정은 `needsCheck`(서버와 같음)를 쓴다
+ */
+export function needsReviewNow(state: HrShiftState): boolean {
+  return needsCheck(state) && state !== 'future'
+}
+
 export function hrStateTone(state: HrShiftState): 'green' | 'amber' | 'red' | 'gray' {
   if (state === 'reviewed' || state === 'auto' || state === 'auto_staff') return 'green'
   if (state === 'rescheduled' || state === 'suspended' || state === 'future') return 'gray'

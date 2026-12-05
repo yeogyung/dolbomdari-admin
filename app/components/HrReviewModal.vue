@@ -3,6 +3,7 @@
 import { ref, watch, computed } from 'vue'
 import type { HrDay, HrOutcome } from '~/types/hr'
 import type { ReviewForm } from '~/utils/hrAttendance'
+import { isMaybeSaved } from '~/utils/managerKnowledge'
 
 const props = defineProps<{
   day: HrDay
@@ -68,7 +69,11 @@ async function submit() {
     open.value = false
     emit('saved')
   } catch (e) {
-    error.value = hrFail('attendance.review', e)
+    const message = hrFail('attendance.review', e)
+    // 응답을 잃었으면 저장됐는지 모른다. 보완은 다시 보내도 가장 나중 것이 쓰여 결과가 같으므로 창은 둔다
+    error.value = isMaybeSaved(e)
+      ? '보완을 저장했는지 확인하지 못했습니다. 표를 다시 읽으니 그 날짜의 확인 상태를 확인해 주세요. 바뀌지 않았으면 다시 눌러 주세요.'
+      : message
     // 그사이 근무·승인이 바뀌었을 수 있다 — 표를 지금 상태로
     emit('saved')
   } finally {

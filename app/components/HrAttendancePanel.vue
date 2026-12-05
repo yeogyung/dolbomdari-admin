@@ -15,7 +15,8 @@ const all = computed<Row[]>(() =>
     .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.name.localeCompare(b.name, 'ko')),
 )
 
-const checkCount = computed(() => all.value.filter((r) => needsCheck(r.hrState)).length)
+/** 지금 검토할 기록 수 — 아직 오지 않은 날(예정)은 [검토]가 없어 세지 않는다(`needsReviewNow`) */
+const checkCount = computed(() => all.value.filter((r) => needsReviewNow(r.hrState)).length)
 
 /** 처음에는 확인이 필요한 기록만 — 없으면 전체 */
 const filter = ref<'todo' | ''>(checkCount.value > 0 ? 'todo' : '')
@@ -31,7 +32,7 @@ const rows = computed(() => {
   return all.value.filter(
     (r) =>
       (!date.value || r.workDate === date.value) &&
-      (filter.value === '' || needsCheck(r.hrState)) &&
+      (filter.value === '' || needsReviewNow(r.hrState)) &&
       (!q || r.name.includes(q)),
   )
 })

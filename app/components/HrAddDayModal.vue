@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import type { HrPerson } from '~/types/hr'
+import { isMaybeSaved } from '~/utils/managerKnowledge'
 
 const props = defineProps<{
   worksiteId: string
@@ -74,7 +75,18 @@ async function submit() {
     open.value = false
     emit('saved')
   } catch (e) {
-    error.value = hrFail('attendance.addDay', e, '근무일을 추가하지 못했습니다.')
+    const message = hrFail('attendance.addDay', e, '근무일을 추가하지 못했습니다.')
+    if (isMaybeSaved(e)) {
+      // 들어갔는지 모른다. 누락일 추가는 다시 보내면 hr_day_exists 라 창을 닫아 그대로 다시 보내지 않게 하고 표에서 확인하게 한다
+      toast.add({
+        title: `${name.value} ${dayLabel(f.workDate)} 근무를 추가했는지 확인하지 못했습니다.`,
+        description: '표를 다시 읽으니 그 날짜에 근무가 생겼는지 확인해 주세요. 없으면 다시 추가해 주세요.',
+        color: 'warning',
+      })
+      open.value = false
+    } else {
+      error.value = message
+    }
     emit('saved')
   } finally {
     saving.value = false
