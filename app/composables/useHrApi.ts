@@ -1,24 +1,26 @@
-// HR 처리 API(앱 함수 `/dbo/hr/*`) 호출 — 담당·승인·회계 화면이 쓴다. 권한은 서버가 `dbo_hr_access` 로 판정한다
+// HR 처리 API(앱 함수 `/dbo/hr/*`) 호출 — 근무지 담당·급여 관리자 화면이 쓴다. 권한은 서버가 `dbo_hr_access` 로 판정한다
 import type {
   HrAccess,
-  HrAdjustment,
-  HrBatch,
-  HrBatchDetail,
-  HrFinanceMonth,
   HrOutcome,
-  HrQueueItem,
-  HrRounding,
+  HrPayrollPerson,
+  HrPayrollRow,
+  HrRateRecord,
+  HrRateSite,
   HrScheduleRequest,
   HrWorksiteMonth,
 } from '~/types/hr'
 import { NotSentError } from '~/utils/managerKnowledge'
 
+/** 한 사람·근무지·달 */
+export type PersonKey = { worksiteId: string; directoryId: string; payrollMonth: string }
+
 const STATEMENT_BUCKET = 'dbo-hr-statements'
 
 /**
  * `useDboApp` 과 같은 길(같은 세션 토큰, CORS 열림)이다. 응답은 모두 `{ data }` 라 벗겨서 준다.
- * 처리 대부분은 서버가 같은 요청을 다시 받아도 같은 결과를 준다(승인·보완 안내·지급 확인·게시). 출결 대조만 다시 보내면 대조가 한 번 더 쌓인다 —
- * 가장 나중 대조가 쓰이므로 결과는 같다
+ * 급여 처리는 값이 화면이 본 것과 같을 때만 받는다(시급 `expectedRateId`, 확정 `expected`) — 그 사이 바뀌었으면 서버가 막는다.
+ * 항목 넣기는 화면이 만든 `itemId` 로 같은 요청을 다시 보내도 한 번만 들어간다. 출결 검토만 다시 보내면 검토가 한 번 더 쌓인다 —
+ * 가장 나중 검토가 쓰이므로 결과는 같다
  */
 export function useHrApi() {
   const supabase = useSupabase()
@@ -43,13 +45,12 @@ export function useHrApi() {
   }
   const query = <T>(action: string, data: Record<string, unknown> = {}) => post<T>('/query', { action, ...data })
   const schedule = (action: string, data: Record<string, unknown>) => post<HrScheduleRequest>('/schedule', { action, ...data })
-  const payroll = <T>(action: string, data: Record<string, unknown>) => post<T>('/payroll', { action, ...data })
-  const payment = <T>(action: string, data: Record<string, unknown>) => post<T>('/payment', { action, ...data })
+  const pay = <T>(action: string, data: Record<string, unknown>) => post<T>('/pay', { action, ...data })
 
   /**
-   * 명세서 파일을 서버가 서명한 올리기 주소로 넣는다(버킷은 서버 전용). 경로는 사람마다 하나로 정해져 있어
-   * 앞서 올리기만 되고 게시가 안 된 파일이 남아 있으면 「이미 있음」이 난다 — 그때 'exists' 를 돌려준다.
-   * 게시는 따로(`publishStatement`) 부른다. 둘을 묶으면 게시만 실패했을 때 무엇이 남았는지 화면이 알 수 없다
+   * 명세서 파일을 서버가 서명한 올리기 주소로 넣는다(버킷은 서버 전용). 올릴 때마다 새 경로를 받으므로 같은 경로가
+   * 이미 있는 일은 사실상 없다 — 그래도 저장소가 거절하면 'exists' 를 돌려준다.
+   * 게시는 확정(`confirmPay`)이 한다. 올리기만 하고 확정하지 않은 파일은 어디에도 연결되지 않는다
    */
   async function putStatement(target: { path: string; token: string }, file: File): Promise<'uploaded' | 'exists'> {
     const { error } = await supabase.storage
@@ -64,15 +65,14 @@ export function useHrApi() {
     access: () => query<HrAccess[]>('access'),
     worksiteMonth: (worksiteId: string, payrollMonth: string) =>
       query<HrWorksiteMonth>('worksite_month', { worksiteId, payrollMonth }),
-    approvalQueue: (institutionId: string, payrollMonth: string) =>
-      query<HrQueueItem[]>('approval_queue', { institutionId, payrollMonth }),
-    financeMonth: (institutionId: string, payrollMonth: string, programId?: string) =>
-      query<HrFinanceMonth>('finance_month', { institutionId, payrollMonth, ...(programId ? { programId } : {}) }),
-    operatorBatch: (batchId: string) => query<HrBatchDetail>('operator_batch', { batchId }),
-    approverBatch: (batchId: string) => query<HrBatchDetail>('approver_batch', { batchId }),
-    accountantBatch: (batchId: string) => query<HrBatchDetail>('accountant_batch', { batchId }),
-    /** 명세서 보기 주소 — 60초 동안만 열린다 */
-    statementUrl: (entryId: string) => query<{ url: string; expiresIn: number }>('accountant_statement', { entryId }),
+    rates: (institutionId: string, payrollMonth: string) => query<HrRateSite[]>('rates', { institutionId, payrollMonth }),
+    payrollMonth: (worksiteId: string, payrollMonth: string) =>
+      query<HrPayrollRow[]>('payroll_month', { worksiteId, payrollMonth }),
+    payrollPerson: (worksiteId: string, directoryId: string, payrollMonth: string) =>
+      query<HrPayrollPerson>('payroll_person', { worksiteId, directoryId, payrollMonth }),
+    /** 확정본 명세서 보기 주소 — 60초 동안만 열린다 */
+    managerStatementUrl: (confirmationId: string) =>
+      query<{ url: string; expiresIn: number }>('manager_statement', { confirmationId }),
 
     approveChange: (requestId: string, reason?: string) =>
       schedule('approve_change', { requestId, ...(reason ? { reason } : {}) }),
@@ -87,45 +87,60 @@ export function useHrApi() {
       evidenceRef: string
     }) => schedule('record_suspension', body),
 
+    /** 근무·조퇴는 시각 둘이 필요하고, 나머지 결과는 시각 null·휴게 0 이다 */
     reviewAttendance: (body: {
       shiftId: string
       outcome: HrOutcome
-      workedMinutes: number
+      actualStart: string | null
+      actualEnd: string | null
       breakMinutes: number
       reason: string
       evidenceRef: string
     }) => post<unknown>('/attendance/review', body),
+    /** 예정에 없던 날 일한 근무를 넣는다. 그 사람·날에 취소 안 된 근무가 이미 있으면 400 hr_day_exists */
+    addMissingDay: (body: {
+      worksiteId: string
+      directoryId: string
+      workDate: string
+      actualStart: string
+      actualEnd: string
+      breakMinutes: number
+      reason: string
+      evidenceRef: string
+    }) => post<unknown>('/attendance/add-day', body),
 
-    openBatch: (body: {
+    /** 화면이 본 현재 시급 행(처음이면 null)이 아직 현재여야 한다 — 아니면 400 hr_stale_rate */
+    setRate: (body: {
       worksiteId: string
       payrollMonth: string
+      expectedRateId: string | null
       hourlyRateWon: number
-      submissionDueDate: string
-      roundingScope: HrRounding
-      reason?: string
-    }) => payroll<HrBatch>('open_batch', body),
-    reviewEntry: (body: {
-      batchId: string
+      reason: string
+    }) => pay<HrRateRecord>('set_rate', body),
+    /** `itemId` 는 화면이 만든 uuid 다 — 같은 값으로 다시 보내도 한 번만 들어간다 */
+    addItem: (body: {
+      worksiteId: string
       directoryId: string
-      educationMinutes: number
-      educationHourlyRateWon: number
-      adjustments: HrAdjustment[]
-      subsidyWon: number
-      earnedRevenueWon: number
-    }) => payroll<unknown>('review_entry', body),
-    removeEntry: (batchId: string, directoryId: string) => payroll<unknown>('remove_entry', { batchId, directoryId }),
-    submitBatch: (batchId: string, evidenceRefs: string[]) => payroll<HrBatch>('submit_batch', { batchId, evidenceRefs }),
-    discardDraft: (batchId: string, reason: string) => payroll<HrBatch>('discard_draft', { batchId, reason }),
-    approveBatch: (batchId: string) => payroll<HrBatch>('approve_batch', { batchId }),
-    returnBatch: (batchId: string, reason: string) => payroll<HrBatch>('return_batch', { batchId, reason }),
-
-    confirmPayment: (batchId: string, paidOn: string) => payment<unknown>('confirm_payment', { batchId, paidOn }),
-    /** 명세서 올리기 주소. 이미 게시했으면 400 hr_statement_already_published, 지급 확인 전이면 hr_payment_unconfirmed */
-    statementUploadTarget: (entryId: string) =>
-      payment<{ path: string; token: string; paidOn: string }>('statement_upload_path', { entryId }),
+      payrollMonth: string
+      itemId: string
+      kind: 'addition' | 'deduction'
+      label: string
+      amountWon: number
+      reason: string
+    }) => pay<unknown>('add_item', body),
+    removeItem: (itemId: string) => pay<unknown>('remove_item', { itemId }),
+    confirmNoItems: (key: PersonKey) => pay<unknown>('confirm_no_items', key),
+    clearNoItems: (key: PersonKey) => pay<unknown>('clear_no_items', key),
+    /** 명세서 올리기 주소(올릴 때마다 새 경로). 이 경로를 `confirmPay` 의 `statementPath` 로 보낸다 */
+    statementUploadTarget: (key: PersonKey) => pay<{ path: string; token: string }>('statement_upload_path', key),
     putStatement,
-    /** 올린 파일을 게시한다. 파일이 없으면 400 hr_statement_missing. 이미 게시했으면 그 결과를 그대로 준다 */
-    publishStatement: (entryId: string) => payment<{ entryId: string; publishedAt: string }>('publish_statement', { entryId }),
+    /** 확정과 명세서 게시. 확정본이 이미 있으면 `correctionReason` 이 필요하다 */
+    confirmPay: (body: PersonKey & {
+      expected: { recognizedMinutes: number; rateId: string; itemIds: string[]; noItems: boolean }
+      payDate: string
+      statementPath: string
+      correctionReason?: string
+    }) => pay<{ id: string }>('confirm', body),
   }
 }
 

@@ -216,21 +216,21 @@ describe('phoneHome', () => {
   })
 })
 
-// HR(2026-12-05) — 담당 화면만 담당자·수요처에게, 승인·지급·설정은 master 에게. 휴대폰 폭에서는 열지 않는다
+// HR(2026-12-05) — 담당 화면만 담당자·수요처에게, 설정은 master 에게. 휴대폰 폭에서는 열지 않는다
 describe('HR 화면', () => {
-  const HR = ['/senior/hr/worksite', '/senior/hr/approval', '/senior/hr/finance', '/senior/hr/setup']
+  const HR = ['/senior/hr/worksite', '/senior/hr/setup']
 
-  it('master 메뉴에 넷 다 있고, 담당자·수요처 메뉴에는 HR 근무지만 있다', () => {
+  it('master 메뉴에 둘 다 있고, 담당자·수요처 메뉴에는 HR 근무지만 있다', () => {
     expect(HR.every((p) => paths('master').includes(p))).toBe(true)
     for (const role of ['manager', 'worksite'] as const) {
       expect(paths(role).filter((p) => p.startsWith('/senior/hr'))).toEqual(['/senior/hr/worksite'])
     }
   })
 
-  it('담당자·수요처는 HR 근무지만 들어가고, 승인·지급·설정은 막는다', () => {
+  it('담당자·수요처는 HR 근무지만 들어가고, 설정은 막는다', () => {
     for (const role of ['manager', 'worksite'] as const) {
       expect(roleAllows(role, '/senior/hr/worksite')).toBe(true)
-      for (const p of ['/senior/hr', '/senior/hr/approval', '/senior/hr/finance', '/senior/hr/setup']) {
+      for (const p of ['/senior/hr', '/senior/hr/setup']) {
         expect(roleAllows(role, p)).toBe(false)
       }
     }

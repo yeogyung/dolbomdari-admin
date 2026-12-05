@@ -7,6 +7,8 @@ import {
   accessWarning,
   addableWorksites,
   grantCandidates,
+  HR_PERMISSION_HINTS,
+  HR_PERMISSION_LABELS,
   hrWorksiteWarning,
   programChoicesFor,
 } from '../app/utils/hrSetup'
@@ -42,16 +44,18 @@ const site = (over: Partial<HrSetupWorksite> = {}): HrSetupWorksite => ({
 })
 
 describe('막힌 권한 경고 — 서버 판정이 막는 경우', () => {
-  it('종료·없는 계정, 운영관리자 아닌 승인·회계, 근무지가 바뀐 수요처', () => {
+  it('종료·없는 계정, 수요처 계정의 급여 관리자 권한, 근무지가 바뀐 수요처', () => {
     expect(accessWarning(access(), person())).toBeNull()
     expect(accessWarning(access(), person({ active: false }))).toContain('종료')
     expect(accessWarning(access(), undefined)).toContain('종료')
-    expect(accessWarning(access({ permission: 'approver', worksite_id: null }), person())).toContain('운영관리자')
+    expect(accessWarning(access({ permission: 'payroll_manager', worksite_id: null }), person())).toBeNull()
+    expect(accessWarning(access({ permission: 'payroll_manager', worksite_id: null }), person({ role: 'master' }))).toBeNull()
+    expect(accessWarning(access({ permission: 'payroll_manager', worksite_id: null }), person({ role: 'worksite' }))).toContain('급여 관리자')
     expect(accessWarning(access(), person({ role: 'worksite', worksite_id: 'w1' }))).toBeNull()
     expect(accessWarning(access(), person({ role: 'worksite', worksite_id: 'w2' }))).toContain('거두세요')
   })
 
-  it('권한 표 — 기관, 담당·승인·회계, 근무지, 이름 순이고 이름을 붙인다', () => {
+  it('권한 표 — 기관, 담당·급여 관리자, 근무지, 이름 순이고 이름을 붙인다', () => {
     const setup: HrSetup = {
       institutions: [
         { id: 'i1', name: '나래센터', created_at: '' },
@@ -59,7 +63,7 @@ describe('막힌 권한 경고 — 서버 판정이 막는 경우', () => {
       ],
       worksites: [site(), site({ worksite_id: 'w2', worksite_name: '가람카페', institution_id: 'i2' })],
       access: [
-        access({ id: 'x1', permission: 'accountant', worksite_id: null }),
+        access({ id: 'x1', permission: 'payroll_manager', worksite_id: null }),
         access({ id: 'x2' }),
         access({ id: 'x3', institution_id: 'i2', worksite_id: 'w2', profile_id: 'p2' }),
       ],
@@ -69,9 +73,16 @@ describe('막힌 권한 경고 — 서버 판정이 막는 경우', () => {
     expect(views.map((v) => [v.institutionName, v.permission, v.worksiteName, v.personName])).toEqual([
       ['가람센터', 'operator', '가람카페', '이수요'],
       ['나래센터', 'operator', '청춘식당', '김담당'],
-      ['나래센터', 'accountant', null, '김담당'],
+      ['나래센터', 'payroll_manager', null, '김담당'],
     ])
     expect(views.every((v) => v.warning === null)).toBe(true)
+  })
+})
+
+describe('권한 이름', () => {
+  it('권한은 근무지 담당과 급여 관리자 두 가지뿐이다', () => {
+    expect(HR_PERMISSION_LABELS).toEqual({ operator: '근무지 담당', payroll_manager: '급여 관리자' })
+    expect(Object.keys(HR_PERMISSION_HINTS)).toEqual(['operator', 'payroll_manager'])
   })
 })
 
@@ -84,10 +95,10 @@ describe('줄 수 있는 사람', () => {
     person({ profile_id: 'x', name: '종료', role: 'master', active: false }),
   ]
 
-  it('담당은 담당자·운영관리자와 그 근무지 수요처, 승인·회계는 운영관리자만, 종료 계정은 빼고', () => {
+  it('담당은 담당자·운영관리자와 그 근무지 수요처, 급여 관리자는 담당자·운영관리자, 종료 계정은 빼고', () => {
     expect(grantCandidates(people, 'operator', 'w1').map((c) => c.value)).toEqual(['m', 'g', 's1'])
     expect(grantCandidates(people, 'operator', null).map((c) => c.value)).toEqual(['m', 'g'])
-    expect(grantCandidates(people, 'approver', null)).toEqual([{ label: '마스터 · 운영관리자', value: 'm' }])
+    expect(grantCandidates(people, 'payroll_manager', null).map((c) => c.value)).toEqual(['m', 'g'])
   })
 })
 

@@ -94,8 +94,6 @@ const seniorApp: AppNav = {
       label: '근무·급여(HR)',
       items: [
         { label: 'HR 근무지', icon: 'i-lucide-calendar-clock', to: HR_WORKSITE_PATH },
-        { label: '급여 승인', icon: 'i-lucide-badge-check', to: '/senior/hr/approval' },
-        { label: '지급·명세서', icon: 'i-lucide-wallet', to: '/senior/hr/finance' },
         { label: 'HR 설정', icon: 'i-lucide-settings-2', to: '/senior/hr/setup' },
       ],
     },

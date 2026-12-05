@@ -1,15 +1,14 @@
-<!-- HR 근무지 — 담당(operator)이 근무지 한 달의 근무일 변경·출결 대조·급여 작성을 한 화면에서 처리한다 (/dbo/hr query:worksite_month) -->
+<!-- HR 근무지 — 담당(operator)이 근무지 한 달의 근무일 변경·출결 확인을 한 화면에서 처리한다 (/dbo/hr query:worksite_month) -->
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import type { HrWorksiteMonth } from '~/types/hr'
 
 useAdminHeader().setHeader('HR 근무지')
 
-type Tab = 'schedule' | 'attendance' | 'payroll'
+type Tab = 'schedule' | 'attendance'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'schedule', label: '근무일 변경' },
   { key: 'attendance', label: '출결 대조' },
-  { key: 'payroll', label: '급여' },
 ]
 
 const api = useHrApi()
@@ -116,16 +115,7 @@ onMounted(async () => {
 
       <template v-if="data">
         <HrSchedulePanel v-if="tab === 'schedule'" :data="data" :worksite-id="worksiteId" :today="today" @changed="load" />
-        <HrAttendancePanel v-else-if="tab === 'attendance'" :data="data" :today="today" @changed="load" />
-        <HrPayrollPanel
-          v-else
-          :data="data"
-          :worksite-id="worksiteId"
-          :month="month"
-          :today="today"
-          @changed="load"
-          @go-tab="(t: Tab) => (tab = t)"
-        />
+        <HrAttendancePanel v-else :data="data" :today="today" @changed="load" />
       </template>
     </template>
   </div>

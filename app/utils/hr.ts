@@ -1,12 +1,5 @@
-// HR 어드민 공용 유틸 — 오류 문구, 금액·시간·날짜 표기, 권한으로 고를 근무지·기관, 신청·차수 상태 표기
-import type {
-  HrAccess,
-  HrBatch,
-  HrBatchStatus,
-  HrPermission,
-  HrRequestStatus,
-  HrScheduleRequest,
-} from '~/types/hr'
+// HR 어드민 공용 유틸 — 오류 문구, 금액·시간·날짜 표기, 권한으로 고를 근무지·기관, 신청 상태 표기
+import type { HrAccess, HrPermission, HrRequestStatus, HrScheduleRequest } from '~/types/hr'
 import { NotSentError } from './managerKnowledge'
 
 /** 서버 HR 함수가 내는 오류 코드(`hr_*`)의 뜻. 서버 RPC 의 raise 문구와 같은 이름이다 */
@@ -20,28 +13,30 @@ export const HR_ERROR_TEXT: Record<string, string> = {
     '대신 활동할 날에 이미 근무가 있거나 배정 요일·기간과 겹쳐 승인할 수 없습니다. 보완 안내로 돌려보내 주세요.',
   hr_replacement_already_recorded: '대신 활동한 날에 이미 출결이나 대조 기록이 있어 취소할 수 없습니다.',
   hr_invalid_suspension: '출근 중단 기간은 14일 이내여야 하고, 그 기간에 이 근무지 명단에 있는 분이어야 합니다.',
-  hr_future_attendance: '아직 오지 않은 날은 대조할 수 없습니다.',
-  hr_missing_schedule_approval: '「옮김」·「출근 중단」으로 대조하려면 승인된 근무일 변경이나 출근 중단 기록이 있어야 합니다.',
-  hr_batch_already_open_or_missing_reason: '작성 중이거나 승인 대기인 차수가 있거나, 정정 차수인데 정정 사유가 없습니다.',
-  hr_entry_not_editable: '작성 중인 차수가 아니거나 이 달 명단과 맞지 않는 분입니다.',
-  hr_unreviewed_attendance:
-    '이 분의 출결 대조가 끝나지 않았거나 대조한 뒤 출결이 바뀌었습니다. 출결 상태만 바뀐 근무는 화면에 「대조함」으로 보일 수 있으니, 출결 대조 탭에서 이 분의 근무를 「다시 대조」해 주세요.',
-  hr_unconfirmed_amount: '교육 시간·교육 시급·조정 항목을 확인해 주세요. 교육 시간이 있으면 교육 시급도 있어야 합니다.',
-  hr_invalid_adjustment: '조정 항목의 이름(100자 이내)과 금액을 확인해 주세요.',
-  hr_batch_not_editable: '작성 중인 차수만 버릴 수 있습니다.',
-  hr_batch_not_submittable: '작성 중인 차수만 제출할 수 있고, 증빙이 하나 이상 있어야 합니다.',
-  hr_multiple_worksites_require_review:
-    '같은 달 다른 근무지 급여에 이미 들어간 분이 있습니다. 두 근무지 담당과 확인해 주세요.',
-  hr_unresolved_schedule: '이 달에 처리하지 않은 근무일 변경 신청이 있습니다. 근무일 변경 탭에서 먼저 처리해 주세요.',
-  hr_incomplete_roster: '이 달 명단의 모든 분을 검토해야 합니다. 빠진 분이나 명단에 없는 분을 확인해 주세요.',
-  hr_stale_attendance_review: '검토한 뒤 출결 대조가 바뀐 분이 있습니다. 그분을 다시 검토해 주세요.',
-  hr_batch_not_decidable: '승인 대기인 차수만 승인·반려할 수 있고, 제출한 본인은 처리할 수 없습니다.',
-  hr_batch_not_current: '가장 나중 승인본이 아닙니다. 새로고침해 주세요.',
-  hr_invalid_payment_date: '지급일은 급여 달 1일부터 오늘 사이여야 합니다.',
-  hr_payment_requires_correction: '이미 다른 날로 지급 확인했습니다. 바꾸려면 정정 차수가 필요합니다.',
-  hr_payment_unconfirmed: '지급 확인을 먼저 해 주세요.',
-  hr_statement_already_published: '이미 게시된 명세서입니다.',
+  hr_invalid_schedule_request: '신청 내용이 맞지 않습니다. 새로고침한 뒤 다시 확인해 주세요.',
+  hr_not_found: '대상을 찾지 못했습니다. 새로고침해 주세요.',
+  hr_invalid_attendance_time: '시작·종료 시각(같은 날)과 휴게 시간을 확인해 주세요. 휴게는 근무 시간보다 짧아야 합니다.',
+  hr_attendance_overlap: '같은 날 다른 근무와 시간이 겹칩니다. 시각을 확인해 주세요.',
+  hr_future_attendance: '아직 오지 않은 날은 검토할 수 없습니다.',
+  hr_missing_schedule_approval: '「옮김」·「출근 중단」으로 검토하려면 승인된 근무일 변경이나 출근 중단 기록이 있어야 합니다.',
+  hr_month_confirmed: '이미 급여를 확정한 달이라 출결을 바꿀 수 없습니다. 급여 관리자에게 확정본 교체를 요청해 주세요.',
+  hr_not_on_roster: '이 달 명단에 없는 분입니다.',
+  hr_day_exists: '그 날에 이미 근무가 있습니다. 출결 확인에서 검토해 주세요.',
+  hr_multiple_worksites: '같은 달 다른 현장에도 기록이 있어 기관에서 따로 정산해야 합니다.',
+  hr_stale_rate: '다른 사람이 시급을 먼저 바꿨습니다. 새로고침해 최신 값을 확인해 주세요.',
+  hr_stale_payroll: '화면을 연 뒤 근무·시급·항목이 바뀌었습니다. 새로고침해 다시 확인해 주세요.',
+  hr_invalid_item: '항목 이름(100자 이내)·금액(1원 이상 정수)·사유(500자 이내)를 확인해 주세요.',
+  hr_item_conflict: '같은 항목 번호로 다른 내용이 이미 있습니다. 새로고침한 뒤 다시 넣어 주세요.',
+  hr_items_exist: '지급·공제 항목이 있어 「추가 지급·공제 없음」을 확인할 수 없습니다.',
+  hr_not_ready: '확정할 수 있는 상태가 아닙니다. 새로고침해 상태를 확인해 주세요.',
+  hr_already_confirmed: '바뀐 것이 없어 이미 확정된 급여입니다.',
+  hr_invalid_statement: '명세서 파일이 이 분·이 달의 것이 아닙니다. 파일을 다시 올려 주세요.',
   hr_statement_missing: '올린 명세서 파일을 찾지 못했습니다. 다시 올려 주세요.',
+  hr_missing_correction_reason: '확정본을 교체하려면 사유가 필요합니다.',
+  hr_invalid_amount: '금액이 허용 범위를 벗어났습니다. 실수령액은 0원 이상이어야 합니다.',
+  hr_invalid_pay_date: '지급일은 급여 달 1일 이후여야 합니다.',
+  hr_record_immutable: '확정된 기록은 고칠 수 없습니다.',
+  storage_unavailable: '명세서 저장소에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
 }
 
 function statusOf(e: any): number | undefined {
@@ -89,7 +84,7 @@ export const HR_SETUP_ERROR_TEXT: Record<string, string> = {
   worksite_ended: '종료된 근무지입니다.',
   program_ended: '종료된 사업입니다.',
   person_inactive: '종료됐거나 명부 역할이 맞지 않는 계정입니다.',
-  role_not_allowed: '승인·회계 권한은 운영관리자(master) 계정에만 줄 수 있습니다.',
+  role_not_allowed: '급여 관리자 권한은 담당자·운영관리자 계정에만 줄 수 있습니다.',
   worksite_mismatch: '수요처 계정은 자기 근무지만 담당할 수 있습니다.',
   worksite_not_in_institution: '그 기관의 HR 근무지가 아닙니다.',
   institution_not_found: '기관을 찾지 못했습니다. 새로고침해 주세요.',
@@ -216,7 +211,7 @@ export function operatorSites(access: HrAccess[]): (Choice & { institutionId: st
   return out
 }
 
-/** 이 권한(승인·회계)이 있는 기관 */
+/** 이 권한(급여 관리자 등)이 있는 기관 */
 export function institutionsWith(access: HrAccess[], permission: HrPermission): Choice[] {
   const seen = new Set<string>()
   const out: Choice[] = []
@@ -260,27 +255,4 @@ export function scheduleActions(r: HrScheduleRequest): ('approve' | 'return' | '
   if (r.status === 'pending' && r.kind === 'change') return ['approve', 'return', 'cancel']
   if (r.status === 'pending' || r.status === 'approved') return ['cancel']
   return []
-}
-
-// ── 급여 차수
-
-export const BATCH_STATUS_LABELS: Record<HrBatchStatus, string> = {
-  draft: '작성 중',
-  submitted: '승인 대기',
-  returned: '반려',
-  approved: '승인',
-  discarded: '버림',
-}
-
-export function batchStatusTone(status: HrBatchStatus | null | undefined): 'green' | 'amber' | 'blue' | 'red' | 'gray' {
-  if (status === 'approved') return 'green'
-  if (status === 'submitted') return 'amber'
-  if (status === 'draft') return 'blue'
-  if (status === 'returned') return 'red'
-  return 'gray'
-}
-
-/** 「2차(정정)」처럼 차수 표기 */
-export function revisionLabel(b: Pick<HrBatch, 'revision'>): string {
-  return b.revision === 1 ? '1차' : `${b.revision}차(정정)`
 }

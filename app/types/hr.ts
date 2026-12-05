@@ -1,8 +1,8 @@
 // HR(근무·급여) 어드민 타입 — 앱 함수 `/dbo/hr/*` 응답(서버 RPC `dbo_hr_*`)과 dbo-admin HR 설정 응답
 
-export type HrPermission = 'operator' | 'approver' | 'accountant'
+export type HrPermission = 'operator' | 'payroll_manager'
 
-/** `query:access` — 내 HR 권한. 담당(operator)만 근무지가 있다 */
+/** `query:access` — 내 HR 권한. 근무지 담당(operator)만 근무지가 있고 급여 관리자(payroll_manager)는 기관 전체다 */
 export interface HrAccess {
   institutionId: string
   institutionName: string
@@ -40,67 +40,64 @@ export interface HrScheduleRequest {
 
 export type HrOutcome = 'worked' | 'left_early' | 'absent' | 'rescheduled' | 'suspended'
 
-/** 대조할 때 떠 둔 QR 출결. 서버는 이것이 지금 출결과 같아야 급여에 넣는다 */
-export interface HrRawAttendance {
-  id: string
-  status: string
-  method: string | null
-  startedAt: string | null
-  endedAt: string | null
-  updatedAt: string
-}
+/**
+ * 근무 한 건의 출결 확인 상태(`dbo_hr_internal.shift_states`).
+ * 바로 쓰는 상태 5개(reviewed·auto·auto_staff·rescheduled·suspended)와 확인이 필요한 상태 10개
+ */
+export type HrShiftState =
+  | 'reviewed'
+  | 'auto'
+  | 'auto_staff'
+  | 'rescheduled'
+  | 'suspended'
+  | 'no_record'
+  | 'start_missing'
+  | 'end_missing'
+  | 'auto_ended'
+  | 'no_memo'
+  | 'overnight'
+  | 'multiple'
+  | 'marked_absent'
+  | 'stale'
+  | 'future'
 
-export interface HrAttendanceReview {
+/** 가장 나중 대조(`attendance_days.latestReview`) — 시각은 'HH:MM:SS' */
+export interface HrDayReview {
   id: string
-  shift_id: string
-  worksite_id: string
-  raw_attendance: HrRawAttendance | null
   outcome: HrOutcome
-  worked_minutes: number
-  break_minutes: number
+  actualStart: string | null
+  actualEnd: string | null
+  breakMinutes: number
+  workedMinutes: number
   reason: string
-  evidence_ref: string
-  reviewed_by: string
-  reviewed_at: string
+  evidenceRef: string
+  reviewedBy: string
+  reviewedAt: string
 }
 
-/** `worksite_month.shifts` — 근무와 QR 출퇴근, 가장 나중 대조 */
-export interface HrShift {
+/** `worksite_month.shifts`·`payroll_person.days` 한 줄 — 취소된 근무는 없다 */
+export interface HrDay {
   id: string
   directoryId: string
   workDate: string
   plannedStart: string | null
   plannedEnd: string | null
-  /** scheduled · rescheduled(옮겨진 원래 날) · cancelled */
+  /** 근무 행 상태 — scheduled · rescheduled(옮겨진 원래 날) */
   state: string
+  /** 출결 원본 상태. 출결 행이 없으면 null */
+  status: 'present' | 'late' | 'absent' | 'excused' | null
   startedAt: string | null
   endedAt: string | null
-  latestReview: HrAttendanceReview | null
-}
-
-export type HrBatchStatus = 'draft' | 'submitted' | 'returned' | 'approved' | 'discarded'
-export type HrRounding = 'daily' | 'monthly'
-
-/** 근무지 한 달 급여 차수. 정정은 차수(revision)를 올려 새로 만든다 */
-export interface HrBatch {
-  id: string
-  worksite_id: string
-  payroll_month: string
-  revision: number
-  previous_batch_id: string | null
-  correction_reason: string | null
-  hourly_rate_won: number
-  submission_due_date: string
-  rounding_scope: HrRounding
-  status: HrBatchStatus
-  created_by: string
-  created_at: string
-  evidence_refs: string[] | null
-  submitted_by: string | null
-  submitted_at: string | null
-  decided_by: string | null
-  decided_at: string | null
-  decision_note: string | null
+  method: string | null
+  memo: string | null
+  autoEnded: boolean | null
+  /** 출결 확인 상태 */
+  hrState: HrShiftState
+  /** 인정 분. 확인이 필요하면 null */
+  minutes: number | null
+  /** 본인 QR 원본 기록(담당이 고치기 전 첫 기록) */
+  selfRecord: { startedAt: string | null; endedAt: string | null } | null
+  latestReview: HrDayReview | null
 }
 
 export interface HrPerson {
@@ -109,77 +106,120 @@ export interface HrPerson {
 }
 
 export interface HrWorksiteMonth {
-  /** 차수가 높은 것부터 */
-  batches: HrBatch[]
-  /** 그 달에 배정이나 근무가 있는 시니어 — 급여 차수는 이 명단과 같아야 제출된다 */
+  /** 그 달에 배정이나 근무가 있는 시니어 */
   roster: HrPerson[]
   schedule: HrScheduleRequest[]
-  shifts: HrShift[]
+  shifts: HrDay[]
 }
 
-export interface HrAdjustment {
+/** `rates` 의 이력 한 줄 */
+export interface HrRate {
+  id: string
+  hourlyRateWon: number
+  reason: string
+  setBy: string
+  setAt: string
+}
+
+/** `rates` — 켜진 HR 근무지마다 그 달 현재 시급(맨 앞 이력)과 이력(최신순) */
+export interface HrRateSite {
+  worksiteId: string
+  worksiteName: string
+  current: HrRate | null
+  history: HrRate[]
+}
+
+/** `set_rate` 결과 — 표 행 그대로 */
+export interface HrRateRecord {
+  id: string
+  seq: number
+  worksite_id: string
+  payroll_month: string
+  hourly_rate_won: number
+  reason: string
+  set_by: string
+  set_at: string
+}
+
+export interface HrPayItem {
+  id: string
   kind: 'addition' | 'deduction'
   label: string
   amountWon: number
+  reason: string
+  createdAt: string
 }
 
-/** 사람별 급여 — `dbo_hr_payroll_entries` 행 + 명세서 게시 여부 */
-export interface HrEntry {
-  id: string
-  batch_id: string
-  directory_id: string
-  participant_name: string
-  attendance_review_ids: string[]
-  recognized_minutes: number
-  education_minutes: number
-  education_hourly_rate_won: number
-  base_pay_won: number
-  education_pay_won: number
-  adjustments: HrAdjustment[]
-  gross_won: number
-  deduction_won: number
-  net_won: number
-  subsidy_won: number
-  earned_revenue_won: number
-  reviewed_by: string
-  reviewed_at: string
-  statementReady: boolean
+/** 뺀 항목 — 뺀 사람·때가 붙는다 */
+export interface HrRemovedItem extends HrPayItem {
+  removedBy: string
+  removedAt: string
 }
 
-export interface HrBatchDetail {
-  batch: HrBatch
-  entries: HrEntry[]
-}
+export type HrPayState =
+  | 'multi_worksite'
+  | 'rate_missing'
+  | 'attendance_needed'
+  | 'items_needed'
+  | 'ready'
+  | 'confirmed'
+  | 'changed_after_confirm'
 
-export interface HrQueueItem {
-  batch: HrBatch
-  worksiteName: string
-}
-
-/** `finance_month.worksites` — 근무지별 가장 나중 승인본과 지급 */
-export interface HrFinanceSite {
-  worksite_id: string
-  program_id: string
-  name: string
-  latest_status: HrBatchStatus | null
-  batch_id: string | null
-  revision: number | null
-  paid_on: string | null
-  /** 앞 차수가 지급됐는데 이 정정본은 아직 지급 확인 전 */
-  requires_payment_review: boolean | null
-  participants: number | null
-  gross: number | null
-  deduction: number | null
-  net: number | null
-}
-
-export interface HrFinanceMonth {
-  worksites: HrFinanceSite[]
-  approvedWorksites: number
-  participants: number
-  grossWon: number
+/** `dbo_hr_internal.person_month` — 한 사람·근무지·달의 급여 준비 상태와 계산 값 */
+export interface HrPersonMonth {
+  state: HrPayState
+  /** 확인이 필요한 근무가 있거나 근무가 하나도 없으면 null */
+  recognizedMinutes: number | null
+  checkCount: number
+  rate: { id: string; hourlyRateWon: number } | null
+  items: HrPayItem[]
+  noItems: boolean
+  /** 인정 분·시급이 없거나 여러 현장이면 null */
+  basePayWon: number | null
+  additionWon: number
   deductionWon: number
-  netWon: number
+  grossWon: number | null
+  netWon: number | null
+  otherWorksite: boolean
+  pendingSchedule: boolean
+  /** 가장 나중 확정본 */
+  confirmation: { id: string; revision: number; netWon: number; payDate: string; confirmedAt: string } | null
+}
+
+/** `payroll_month` 한 줄 */
+export type HrPayrollRow = HrPersonMonth & { directoryId: string; name: string }
+
+/** `payroll_person` 확정 이력 한 판 — 표 행(snake_case, 명세서 경로 제외)에 확정자 이름이 붙는다 */
+export interface HrConfirmation {
+  id: string
+  worksite_id: string
+  directory_id: string
+  payroll_month: string
+  revision: number
+  previous_id: string | null
+  correction_reason: string | null
+  participant_name: string
+  rate_id: string | null
+  hourly_rate_won: number
+  days: unknown
+  recognized_minutes: number
+  base_pay_won: number
+  items: unknown
+  no_items: boolean
+  addition_won: number
+  deduction_won: number
+  gross_won: number
+  net_won: number
+  pay_date: string
+  confirmed_by: string
+  confirmed_at: string
+  confirmed_by_name: string | null
+}
+
+export type HrPayrollPerson = HrPayrollRow & {
+  days: HrDay[]
+  removedItems: HrRemovedItem[]
+  confirmations: HrConfirmation[]
 }
 
 // ── HR 설정(dbo-admin `/hr/setup`, master 전용)

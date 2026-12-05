@@ -3,15 +3,13 @@ import type { Program, Worksite } from '~/types/dbo'
 import type { HrAccessRow, HrPermission, HrSetup, HrSetupPerson, HrSetupWorksite } from '~/types/hr'
 
 export const HR_PERMISSION_LABELS: Record<HrPermission, string> = {
-  operator: '담당',
-  approver: '급여 승인',
-  accountant: '회계',
+  operator: '근무지 담당',
+  payroll_manager: '급여 관리자',
 }
 
 export const HR_PERMISSION_HINTS: Record<HrPermission, string> = {
-  operator: '근무지 하나의 근무일 변경·출결 대조·급여 작성. 담당자·수요처·운영관리자 계정',
-  approver: '기관의 급여 차수 승인·반려. 운영관리자 계정만',
-  accountant: '기관의 지급 확인·명세서 게시. 운영관리자 계정만',
+  operator: '근무지 하나의 근무일 변경·출결 확인. 담당자·수요처·운영관리자 계정',
+  payroll_manager: '기관 전체의 월 시급·지급공제 항목·개인별 급여 확정과 명세서 게시. 담당자·운영관리자 계정',
 }
 
 const PERSON_ROLE_LABELS: Record<HrSetupPerson['role'], string> = {
@@ -38,7 +36,9 @@ export type AccessView = {
  */
 export function accessWarning(row: HrAccessRow, person: HrSetupPerson | undefined): string | null {
   if (!person || !person.active) return '종료됐거나 역할이 바뀐 계정입니다. HR 처리가 막혀 있습니다.'
-  if (row.permission !== 'operator' && person.role !== 'master') return '운영관리자 계정이 아니라 막혀 있습니다.'
+  if (row.permission === 'payroll_manager' && person.role !== 'master' && person.role !== 'manager') {
+    return '급여 관리자는 담당자·운영관리자 계정만 쓸 수 있어 막혀 있습니다.'
+  }
   if (row.permission === 'operator' && person.role === 'worksite' && person.worksite_id !== row.worksite_id) {
     return '수요처 계정의 근무지가 바뀌었습니다. 예전 근무지 권한이니 거두세요.'
   }
@@ -50,7 +50,7 @@ export function accessViews(setup: HrSetup): AccessView[] {
   const people = new Map(setup.people.map((p) => [p.profile_id, p]))
   const institutions = new Map(setup.institutions.map((i) => [i.id, i.name]))
   const sites = new Map(setup.worksites.map((w) => [w.worksite_id, w.worksite_name]))
-  const order: Record<HrPermission, number> = { operator: 0, approver: 1, accountant: 2 }
+  const order: Record<HrPermission, number> = { operator: 0, payroll_manager: 1 }
   return setup.access
     .map((row) => {
       const person = people.get(row.profile_id)
@@ -76,7 +76,7 @@ export function accessViews(setup: HrSetup): AccessView[] {
 
 /**
  * 이 권한을 줄 수 있는 사람. 서버 거절 조건과 같다 — active 계정, 담당은 담당자·수요처·운영관리자(수요처는 그 근무지 사람만),
- * 승인·회계는 운영관리자
+ * 급여 관리자는 담당자·운영관리자
  */
 export function grantCandidates(
   people: HrSetupPerson[],
@@ -86,7 +86,7 @@ export function grantCandidates(
   return people
     .filter((p) => {
       if (!p.active) return false
-      if (permission !== 'operator') return p.role === 'master'
+      if (permission === 'payroll_manager') return p.role === 'master' || p.role === 'manager'
       return p.role !== 'worksite' || (worksiteId !== null && p.worksite_id === worksiteId)
     })
     .map((p) => ({ label: `${p.name} · ${PERSON_ROLE_LABELS[p.role]}`, value: p.profile_id }))

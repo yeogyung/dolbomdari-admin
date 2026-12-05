@@ -518,3 +518,20 @@
 - **못 본 것**: 실제 저장소 거절 응답의 모양(가짜 서버는 Supabase 문서의 「이미 있음」 모양을 흉내낸 것), 실제 서버와의 응답 일치(배포 뒤 시범 기관으로).
 - **그대로 둔 것**: 탭을 오가면 출결 대조의 「앞서 쓴 사유·증빙」이 처음 값으로 돌아간다(패널이 새로 그려짐, 잘못 저장되지는 않음).
   남은 명세서 파일 게시를 취소하면 따로 알리지 않는다(확인 창이 다음 할 일을 이미 알림).
+
+## HR 기획서 정렬 (2026-12-06)
+
+### Task 7 — 타입·API·순수 함수
+
+- 응답 모양은 계획 문서의 말이 아니라 서버 SQL(`20261206000200`·`20261206000300`)과 `apps/dbo/api/hr.ts` 의 zod 에서 그대로 옮겼다. `person_month` 는 camelCase, 확정본(`confirmations`)은 표 행이라 snake_case 에 `confirmed_by_name` 이 붙는다. 그래서 `HrConfirmation` 은 snake_case 로 두었다.
+- 근무 한 줄(`HrDay`)에는 근무 행 상태 `state` 와 출결 확인 상태 `hrState` 가 따로 있다. 화면 문구는 `hrState` 를 쓴다. 확인 상태는 15개이고, 확인이 필요한 것은 그중 10개다(`needsCheck`). `future`(예정)도 확인 필요로 센다. 서버 `person_month` 가 그렇게 센다.
+- 근무가 하나도 없는 사람은 서버가 `attendance_needed`, 인정 분 null 로 준다. 확인 필요 근무가 있어도 인정 분은 null 이라 `confirmExpected` 는 null 을 0 으로 바꾸지만, 그 상태에서는 `canConfirm` 이 먼저 막으므로 서버로 가지 않는다.
+- `canConfirm` 은 상태가 `ready`·`changed_after_confirm` 일 때만 지급일, PDF, 교체 사유, 확인 체크를 차례로 본다. 교체 사유는 상태가 아니라 확정본(`confirmation`)이 있는지로 판정한다. 서버가 `hr_missing_correction_reason` 을 확정본 유무로 내기 때문이다.
+- `reviewDefault` 는 옮김·중단을 먼저, 이미 근무·조퇴로 보완한 날은 그 값을, 그다음 본인 QR 시각(서울 시각 `HH:MM`)을 채운다. 본인 기록이 없으면 결근이다. 사유와 근거는 늘 비워 두어 새로 적게 한다.
+- 검토 입력은 서버와 같다. 근무·조퇴는 시각 둘이 같은 날이어야 하고 휴게는 근무 시간보다 짧아야 한다(`attendance_minutes` 가 `break >= total` 을 막는다). 자정을 넘는 근무는 서버가 받지 않는다.
+- 옛 출결 대조 판정(`reviewState`·`needsReview`·`suspensionOn`·`approvedChange`)은 지웠다. 이제 서버가 근무마다 `hrState` 를 준다. 이 때문에 `HrAttendancePanel.vue` 는 컴파일되지 않는다. Task 8 이 새 화면으로 바꾼다.
+- 지운 것은 급여 승인·지급·명세서 화면, 급여 탭과 그 컴포넌트, `hrPayroll.ts`, 메뉴 두 줄이다. 사이드바에는 승인·회계 분기가 원래 없었다(담당 권한이 없으면 「HR 근무지」를 숨기는 것뿐)고 그대로 두었다.
+- `useHrApi` 의 명세서는 올리기 주소를 받아 올린 뒤 `confirmPay` 에 그 경로를 보낸다. 게시는 확정이 한다. 경로가 올릴 때마다 새로 만들어져 `putStatement` 의 `exists` 는 사실상 나오지 않지만 호출부 호환을 위해 두었다.
+- 새 오류 문구는 서버가 내는 `hr_*` 를 모두 담았다(`hr_active_suspension` 은 23505 라 서버가 `hr_conflict` 로 바꿔 준다). 급여 관리자 권한은 서버가 담당자·운영관리자 계정에 줄 수 있어(`hrSetupRoutes`) 경고와 후보 규칙, 설정 오류 문구를 그에 맞췄다.
+- HR 설정 화면(`setup.vue`)의 안내 문장에는 아직 「급여 승인·회계」 표현이 남아 있다. 화면 작업(Task 11)에서 바꾼다.
+- vue-tsc 는 기준 16건에서 42건이 되었다. 늘어난 26건은 모두 `HrAttendancePanel.vue`(Task 8이 다시 쓴다)에서 난 것이다.
