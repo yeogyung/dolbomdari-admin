@@ -4,6 +4,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import type { Column } from '~/types/table'
 import type { Program } from '~/types/dbo'
 import type { HrBatchDetail, HrEntry, HrFinanceMonth, HrFinanceSite } from '~/types/hr'
+import { StatementStorageError } from '~/composables/useHrApi'
 
 useAdminHeader().setHeader('지급·명세서')
 
@@ -18,25 +19,37 @@ const month = ref(months[1]!.value)
 const institutions = computed(() => institutionsWith(hrAccess.access.value ?? [], 'accountant'))
 const institutionId = ref('')
 const programs = ref<Program[]>([])
+const programsFailed = ref(false)
 const programId = ref('')
 
 const finance = ref<HrFinanceMonth | null>(null)
+/**
+ * 지금 표가 그린 달. 창 문구는 고른 달이 아니라 이 달로 쓴다 — 달을 바꾼 직후 남은 행에서 「지급 확인」을 누르면
+ * 새 달 이름으로 지난 달 차수를 확정하게 된다. 기관·달·사업이 바뀌면 표를 먼저 비운다
+ */
+const loadedMonth = ref('')
 const loading = ref(false)
 const loadError = ref('')
 let sequence = 0
+let loadedKey = ''
 async function load() {
   if (!institutionId.value) return
+  const key = `${institutionId.value}:${month.value}:${programId.value}`
+  if (key !== loadedKey) finance.value = null
   const current = ++sequence
   loading.value = true
   try {
     const res = await api.financeMonth(institutionId.value, payrollMonth(month.value), programId.value || undefined)
     if (current !== sequence) return
     finance.value = res
+    loadedKey = key
+    loadedMonth.value = month.value
     loadError.value = ''
   } catch (e) {
     if (current !== sequence) return
     finance.value = null
-    loadError.value = hrErrorMessage(e, '회계 집계를 불러오지 못했습니다.')
+    loadedKey = ''
+    loadError.value = hrFail('finance.load', e, '회계 집계를 불러오지 못했습니다.')
   } finally {
     if (current === sequence) loading.value = false
   }
@@ -49,8 +62,11 @@ onMounted(async () => {
   admin
     .listPrograms()
     .then((r) => (programs.value = r.items))
-    // 사업 거르기만 못 쓴다 — 집계는 기관 전체로 된다
-    .catch((e) => console.error('[hr] 사업 목록 조회 실패', e))
+    // 사업 거르기만 못 쓴다 — 집계는 기관 전체로 된다. 거르기가 말없이 사라지지 않게 화면에 적는다
+    .catch((e) => {
+      console.error('[hr] 사업 목록 조회 실패', e)
+      programsFailed.value = true
+    })
   await hrAccess.load(true)
   if (!institutionId.value) institutionId.value = institutions.value[0]?.value ?? ''
 })
@@ -77,9 +93,12 @@ const payingOpen = computed({
 const paidOn = ref('')
 const payError = ref('')
 const paySaving = ref(false)
+/** 정정본(앞 차수가 이미 지급됨)이면 차액만 지급했다고 따로 확인받는다 — 창의 금액은 정정본 전체라 그대로 이체하면 두 번 준다 */
+const differenceOnly = ref(false)
 function startPay(site: HrFinanceSite) {
   paidOn.value = today
   payError.value = ''
+  differenceOnly.value = false
   paying.value = site
 }
 async function confirmPay() {
@@ -89,13 +108,17 @@ async function confirmPay() {
     payError.value = '지급일을 고르세요.'
     return
   }
+  if (site.requires_payment_review && !differenceOnly.value) {
+    payError.value = '앞 차수와의 차액만 지급했는지 확인해 주세요.'
+    return
+  }
   paySaving.value = true
   try {
     await api.confirmPayment(site.batch_id, paidOn.value)
     toast.add({ title: `${site.name} 지급을 확인했습니다. 이제 명세서를 올릴 수 있습니다.`, color: 'success' })
     paying.value = null
   } catch (e) {
-    payError.value = hrErrorMessage(e)
+    payError.value = hrFail('finance.confirmPayment', e)
   } finally {
     paySaving.value = false
     load()
@@ -117,7 +140,7 @@ async function openStatements(site: HrFinanceSite) {
   try {
     statements.value = { site, detail: await api.accountantBatch(site.batch_id) }
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e, '급여 차수를 불러오지 못했습니다.'), color: 'error' })
+    toast.add({ title: hrFail('finance.openStatements', e, '급여 차수를 불러오지 못했습니다.'), color: 'error' })
   }
 }
 async function reloadStatements() {
@@ -126,7 +149,7 @@ async function reloadStatements() {
   try {
     statements.value = { site: s.site, detail: await api.accountantBatch(s.site.batch_id) }
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e, '명세서 목록을 다시 불러오지 못했습니다.'), color: 'warning' })
+    toast.add({ title: hrFail('finance.reloadStatements', e, '명세서 목록을 다시 불러오지 못했습니다.'), color: 'warning' })
   }
 }
 
@@ -147,14 +170,68 @@ async function upload(entry: HrEntry, event: Event) {
   }
   uploading.value = entry.id
   try {
-    await api.uploadStatement(entry.id, file)
-    toast.add({ title: `${entry.participant_name} 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.`, color: 'success' })
+    let target: { path: string; token: string }
+    try {
+      target = await api.statementUploadTarget(entry.id)
+    } catch (e: any) {
+      // 앞서 올린 파일이 남아 있으면 서버가 올리기 주소를 서명하지 못해 500 이 날 수 있다(저장소가 같은 경로를 거절)
+      if ((e?.status ?? e?.statusCode) === 500) {
+        console.error('[hr] 명세서 올리기 주소 실패', e)
+        await offerLeftover(entry, '올리기 주소를 받지 못했습니다. 앞서 올리기만 되고 게시되지 않은 파일이 남아 있으면 이렇게 됩니다.')
+        return
+      }
+      throw e
+    }
+    if ((await api.putStatement(target, file)) === 'exists') {
+      await offerLeftover(entry, '앞서 올리기만 되고 게시되지 않은 파일이 남아 있습니다. 지금 고른 파일로 바꿀 수는 없습니다.')
+      return
+    }
+    unpublished.value = new Set(unpublished.value).add(entry.id)
+    await publish(entry)
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e, '명세서를 올리지 못했습니다.'), color: 'error' })
+    const message = e instanceof StatementStorageError ? statementStorageMessage(e.storageError) : hrFail('finance.upload', e, '명세서를 올리지 못했습니다.')
+    if (e instanceof StatementStorageError) console.error('[hr] 명세서 저장소 올리기 실패', e.storageError)
+    toast.add({ title: message, color: 'error' })
   } finally {
     uploading.value = null
     reloadStatements()
   }
+}
+
+/** 올리기는 됐는데 게시가 안 된 사람 — 다시 고르지 않고 게시만 다시 한다(같은 화면에서 본 것만) */
+const unpublished = ref(new Set<string>())
+
+async function publish(entry: HrEntry) {
+  try {
+    await api.publishStatement(entry.id)
+    const next = new Set(unpublished.value)
+    next.delete(entry.id)
+    unpublished.value = next
+    toast.add({ title: `${entry.participant_name} 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.`, color: 'success' })
+  } catch (e) {
+    toast.add({
+      title: `파일은 올렸지만 게시하지 못했습니다. 「게시 다시」를 눌러 주세요. ${hrFail('finance.publish', e)}`,
+      color: 'error',
+    })
+  }
+}
+
+async function retryPublish(entry: HrEntry) {
+  uploading.value = entry.id
+  try {
+    await publish(entry)
+  } finally {
+    uploading.value = null
+    reloadStatements()
+  }
+}
+
+/** 게시되지 않은 채 남은 파일 — 무엇이 들었는지 미리 볼 길이 없어, 게시할지 사람이 고른다. 게시한 명세서는 바꿀 수 없다 */
+async function offerLeftover(entry: HrEntry, why: string) {
+  const ok = confirm(
+    `${entry.participant_name} — ${why}\n\n남아 있는 파일을 게시할까요? 게시하면 바꿀 수 없습니다. 그 파일이 ${entry.participant_name}의 명세서가 맞는지 확실하지 않으면 취소하고 개발 담당에게 남은 파일을 지워 달라고 요청하세요.`,
+  )
+  if (ok) await publish(entry)
 }
 
 async function view(entry: HrEntry) {
@@ -166,7 +243,7 @@ async function view(entry: HrEntry) {
     else window.location.href = url
   } catch (e) {
     win?.close()
-    toast.add({ title: hrErrorMessage(e, '명세서를 열지 못했습니다.'), color: 'error' })
+    toast.add({ title: hrFail('finance.view', e, '명세서를 열지 못했습니다.'), color: 'error' })
   }
 }
 
@@ -197,6 +274,7 @@ const readyCount = computed(() => statements.value?.detail.entries.filter((e) =>
         승인된 가장 나중 차수만 지급할 수 있습니다. 지급은 기관 밖(은행)에서 하고, 여기서는 실제 지급일을 확인합니다. 지급을 확인해야 명세서를 올릴 수 있고,
         게시한 명세서는 시니어 앱 「내 급여」에 보입니다.
       </p>
+      <p v-if="programsFailed" class="text-sm text-muted">사업 목록을 불러오지 못해 사업 거르기와 사업 이름을 숨겼습니다. 집계는 기관 전체입니다.</p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
 
       <div v-if="finance" class="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -229,7 +307,7 @@ const readyCount = computed(() => statements.value?.detail.entries.filter((e) =>
           </span>
         </template>
         <template #actions="{ row }">
-          <div v-if="row.batch_id" class="flex items-center justify-end gap-3">
+          <div v-if="row.batch_id && !loading" class="flex items-center justify-end gap-3">
             <button v-if="!row.paid_on" type="button" class="text-sm font-medium text-brand-500 hover:underline" @click="startPay(row as HrFinanceSite)">지급 확인</button>
             <button type="button" class="text-sm font-medium text-body hover:underline" @click="openStatements(row as HrFinanceSite)">명세서</button>
           </div>
@@ -240,9 +318,14 @@ const readyCount = computed(() => statements.value?.detail.entries.filter((e) =>
     <AppModal v-model:open="payingOpen" title="지급 확인" width="max-w-md" :before-close="() => !paySaving">
       <div v-if="paying" class="space-y-4">
         <p class="text-sm text-body">
-          {{ paying.name }} {{ monthLabel(month) }} 급여 {{ paying.revision }}차 — {{ paying.participants }}명, 실지급 {{ won(paying.net) }}. 실제로 지급한 날을 고르세요.
+          {{ paying.name }} {{ monthLabel(loadedMonth) }} 급여 {{ paying.revision }}차 — {{ paying.participants }}명, 실지급 {{ won(paying.net) }}. 실제로 지급한 날을 고르세요.
           확인한 뒤에는 바꿀 수 없고, 바꾸려면 정정 차수가 필요합니다.
         </p>
+        <div v-if="paying.requires_payment_review" class="rounded-lg border border-hairline bg-surface-soft px-4 py-3 text-sm">
+          <p class="font-medium text-down">정정본입니다. 앞 차수가 이미 지급되었습니다.</p>
+          <p class="mt-1 text-body">위 금액은 정정본 전체 금액입니다. 그대로 이체하면 두 번 지급됩니다. 앞 차수 지급액과의 차액만 지급한 뒤 확인하세요.</p>
+          <div class="mt-2"><Checkbox v-model="differenceOnly" label="앞 차수와의 차액만 지급했습니다" /></div>
+        </div>
         <p v-if="payError" role="alert" class="text-sm text-red-600">{{ payError }}</p>
         <FormField label="지급일" required hint="급여 달 1일부터 오늘 사이"><DateField v-model="paidOn" /></FormField>
       </div>
@@ -254,7 +337,7 @@ const readyCount = computed(() => statements.value?.detail.entries.filter((e) =>
 
     <AppModal
       v-model:open="statementsOpen"
-      :title="statements ? `${statements.site.name} ${monthLabel(month)} 명세서` : ''"
+      :title="statements ? `${statements.site.name} ${monthLabel(statements.detail.batch.payroll_month)} 명세서` : ''"
       width="max-w-5xl"
       :before-close="() => !uploading"
     >
@@ -267,6 +350,15 @@ const readyCount = computed(() => statements.value?.detail.entries.filter((e) =>
           <template #actions="{ row }">
             <div class="flex items-center justify-end gap-3">
               <button v-if="row.statementReady" type="button" class="text-sm font-medium text-brand-500 hover:underline" @click="view(row)">보기</button>
+              <button
+                v-else-if="unpublished.has(row.id)"
+                type="button"
+                class="text-sm font-medium text-brand-500 hover:underline disabled:opacity-50"
+                :disabled="!!uploading"
+                @click="retryPublish(row)"
+              >
+                {{ uploading === row.id ? '게시하는 중…' : '게시 다시' }}
+              </button>
               <label
                 v-else-if="paid"
                 class="cursor-pointer text-sm font-medium text-brand-500 hover:underline"

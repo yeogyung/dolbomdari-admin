@@ -34,6 +34,20 @@ export function personReviewGaps(
   }).length
 }
 
+/**
+ * 검토한 뒤 그 사람의 대조가 바뀌었는가 — 서버(`require_payroll_ready`)는 검토 행에 적힌 대조 id 묶음·인정 시간이 지금과
+ * 같아야 제출·승인을 받는다(`hr_stale_attendance_review`). 같은 분으로 다시 대조해도 대조 id 가 바뀌므로 분만 보면 놓친다
+ */
+export function entryStale(entry: Pick<HrEntry, 'attendance_review_ids' | 'recognized_minutes'>, shifts: HrShift[], directoryId: string, rounding: HrRounding): boolean {
+  if (entry.recognized_minutes !== recognizedMinutes(shifts, directoryId, rounding)) return true
+  const now = shifts
+    .filter((s) => s.directoryId === directoryId && s.state !== 'cancelled' && s.latestReview)
+    .map((s) => s.latestReview!.id)
+    .sort()
+  const then = [...entry.attendance_review_ids].sort()
+  return now.length !== then.length || now.some((id, i) => id !== then[i])
+}
+
 export type PayInput = {
   minutes: number
   hourlyRate: number

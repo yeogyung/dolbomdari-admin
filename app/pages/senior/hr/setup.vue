@@ -18,21 +18,30 @@ const loadError = ref('')
 /** 설정 API 가 아직 배포되지 않은 서버 */
 const unsupported = ref(false)
 
+/** 근무지·사업 목록을 못 읽었다 — 설정 표는 되지만 「근무지 넣기」 고르기가 빈다 */
+const auxError = ref('')
+
 async function load() {
   loading.value = true
-  try {
-    const [s, w, p] = await Promise.all([api.hrSetup(), api.listAllWorksites(), api.listPrograms()])
-    setup.value = s
-    worksites.value = w
-    programs.value = p.items
+  // 설정과 보조 목록(근무지·사업)을 따로 본다 — 보조 목록 실패가 「서버 배포 전」이나 설정 전체 실패로 읽히지 않게
+  const [s, w, p] = await Promise.allSettled([api.hrSetup(), api.listAllWorksites(), api.listPrograms()])
+  if (s.status === 'fulfilled') {
+    setup.value = s.value
     loadError.value = ''
     unsupported.value = false
-  } catch (e) {
-    unsupported.value = hrSetupUnsupported(e)
-    loadError.value = unsupported.value ? '' : hrSetupErrorMessage(e, '설정을 불러오지 못했습니다.')
-  } finally {
-    loading.value = false
+  } else {
+    // 처리 뒤 다시 읽기가 실패하면 처리 전 표가 남아 「거뒀습니다」 뒤에도 그 행이 보인다 — 비우고 까닭을 적는다
+    setup.value = null
+    unsupported.value = hrSetupUnsupported(s.reason)
+    if (!unsupported.value) console.error('[hr] setup.load', s.reason)
+    loadError.value = unsupported.value ? '' : hrSetupErrorMessage(s.reason, '설정을 불러오지 못했습니다.')
   }
+  if (w.status === 'fulfilled') worksites.value = w.value
+  if (p.status === 'fulfilled') programs.value = p.value.items
+  const aux = [w, p].find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+  if (aux) console.error('[hr] setup.aux', aux.reason)
+  auxError.value = aux ? `근무지·사업 목록을 불러오지 못했습니다. 「근무지 넣기」의 고르기가 비어 있을 수 있습니다. ${dboErrorMessage(aux.reason)}` : ''
+  loading.value = false
 }
 onMounted(load)
 
@@ -46,6 +55,7 @@ async function run(work: () => Promise<unknown>, done: string): Promise<boolean>
     toast.add({ title: done, color: 'success' })
     return true
   } catch (e) {
+    console.error('[hr] setup.save', e)
     toast.add({ title: hrSetupErrorMessage(e), color: 'error' })
     return false
   } finally {
@@ -201,6 +211,7 @@ async function revoke(id: string, label: string) {
         급여 승인과 회계는 운영관리자 계정만 받을 수 있고, 같은 사람이 제출한 급여는 그 사람이 승인할 수 없습니다.
       </p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
+      <p v-if="auxError" class="text-sm font-medium text-accent">{{ auxError }}</p>
 
       <!-- 기관 -->
       <AppCard>

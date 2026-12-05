@@ -19,31 +19,46 @@ const monthOpen = computed(() => monthEnd(props.month) >= props.today)
 /* ── 차수의 사람별 검토 */
 const detail = ref<HrBatchDetail | null>(null)
 const detailError = ref('')
+const detailLoading = ref(false)
 let sequence = 0
+/**
+ * 같은 차수를 다시 읽는 동안에는 앞 내용을 둔다. 비우면 모두 「검토 전」으로 보이고, 그때 연 검토 창이 빈 값(교육 0·항목 없음)으로
+ * 기존 검토를 덮어쓴다(서버는 on conflict 로 바꾼다). 읽지 못하면 표를 그리지 않는다 — 명단만 보고 검토하면 같은 일이 난다
+ */
 async function loadDetail() {
   const batch = latest.value
   const current = ++sequence
-  detail.value = null
+  if (!batch) {
+    detail.value = null
+    return
+  }
+  if (detail.value?.batch.id !== batch.id) detail.value = null
   detailError.value = ''
-  if (!batch) return
+  detailLoading.value = true
   try {
     const res = await api.operatorBatch(batch.id)
     if (current === sequence) detail.value = res
   } catch (e) {
-    if (current === sequence) detailError.value = hrErrorMessage(e, '급여 차수를 불러오지 못했습니다.')
+    if (current !== sequence) return
+    detail.value = null
+    detailError.value = hrFail('payroll.batch', e, '급여 차수를 불러오지 못했습니다.')
+  } finally {
+    if (current === sequence) detailLoading.value = false
   }
 }
 // 화면이 다시 읽으면(`data` 가 바뀌면) 차수도 다시 읽는다 — 상태·검토가 함께 바뀐다
 watch(() => props.data, loadDetail, { immediate: true })
 
-type Row = HrRosterRow & { minutes: number; gaps: number }
-const rows = computed<Row[]>(() =>
-  rosterRows(props.data.roster, detail.value?.entries ?? []).map((r) => ({
+type Row = HrRosterRow & { minutes: number; gaps: number; stale: boolean }
+const rows = computed<Row[]>(() => {
+  const rounding = latest.value?.rounding_scope ?? 'daily'
+  return rosterRows(props.data.roster, detail.value?.entries ?? []).map((r) => ({
     ...r,
-    minutes: recognizedMinutes(props.data.shifts, r.directoryId, latest.value?.rounding_scope ?? 'daily'),
+    minutes: recognizedMinutes(props.data.shifts, r.directoryId, rounding),
     gaps: personReviewGaps(props.data.shifts, props.data.schedule, r.directoryId, props.today),
-  })),
-)
+    stale: !!r.entry && !r.outsideRoster && entryStale(r.entry, props.data.shifts, r.directoryId, rounding),
+  }))
+})
 const draft = computed(() => latest.value?.status === 'draft')
 
 const columns: Column[] = [
@@ -65,14 +80,18 @@ const blockers = computed(() => {
   if (outside) out.push(`이 달 명단에 없는 검토 ${outside}건(빼야 합니다)`)
   const gaps = rows.value.filter((r) => !r.outsideRoster && r.gaps > 0).length
   if (gaps) out.push(`출결 대조가 끝나지 않은 분 ${gaps}명`)
+  const stale = rows.value.filter((r) => r.stale).length
+  if (stale) out.push(`검토한 뒤 출결 대조가 바뀌어 다시 검토해야 하는 분 ${stale}명`)
   return out
 })
 
 /* ── 사람별 검토 창 */
 const entryOpen = ref(false)
-const entryRow = ref<Row | null>(null)
+const entryFor = ref('')
+/** 창이 열린 동안 화면을 다시 읽어도 지금 값(인정 시간·남은 대조)을 보이게 명단에서 다시 찾는다 */
+const entryRow = computed(() => rows.value.find((r) => r.directoryId === entryFor.value) ?? null)
 function openEntry(row: Row) {
-  entryRow.value = row
+  entryFor.value = row.directoryId
   entryOpen.value = true
 }
 
@@ -82,7 +101,7 @@ async function removeEntry(row: Row) {
     await api.removeEntry(latest.value.id, row.directoryId)
     toast.add({ title: `${row.name}의 검토를 뺐습니다.`, color: 'success' })
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e), color: 'error' })
+    toast.add({ title: hrFail('payroll.removeEntry', e), color: 'error' })
   } finally {
     emit('changed')
   }
@@ -126,7 +145,7 @@ async function submitOpen() {
     toast.add({ title: '급여 차수를 열었습니다. 사람마다 검토해 주세요.', color: 'success' })
     openOpen.value = false
   } catch (e) {
-    openError.value = hrErrorMessage(e)
+    openError.value = hrFail('payroll.openBatch', e)
   } finally {
     opening.value = false
     emit('changed')
@@ -154,7 +173,7 @@ async function submit() {
     toast.add({ title: '제출했습니다. 급여 승인을 기다립니다.', color: 'success' })
     submitOpenModal.value = false
   } catch (e) {
-    submitError.value = hrErrorMessage(e)
+    submitError.value = hrFail('payroll.submit', e)
   } finally {
     submitting.value = false
     emit('changed')
@@ -169,7 +188,7 @@ async function discard() {
     await api.discardDraft(latest.value.id, reason)
     toast.add({ title: '작성 중인 차수를 버렸습니다.', color: 'success' })
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e), color: 'error' })
+    toast.add({ title: hrFail('payroll.discard', e), color: 'error' })
   } finally {
     emit('changed')
   }
@@ -219,11 +238,15 @@ async function discard() {
       </div>
     </AppCard>
 
-    <p v-if="detailError" role="alert" class="text-sm text-red-600">{{ detailError }}</p>
+    <p v-if="detailError" role="alert" class="text-sm text-red-600">
+      {{ detailError }}
+      <button type="button" class="ml-2 font-medium underline" @click="loadDetail">다시 읽기</button>
+    </p>
+    <div v-else-if="latest && !detail" class="flex justify-center py-10"><AppSpinner /></div>
 
     <!-- 작성 중: 명단마다 검토 -->
     <DataTable
-      v-if="latest && draft"
+      v-if="latest && draft && detail"
       :columns="columns"
       :rows="rows"
       row-key="directoryId"
@@ -243,7 +266,7 @@ async function discard() {
       </template>
       <template #cell-minutes="{ row }">
         <span class="tabular-nums">{{ minutesText(row.entry?.recognized_minutes ?? row.minutes) }}</span>
-        <span v-if="row.entry && row.entry.recognized_minutes !== row.minutes" class="block text-xs font-medium text-accent">대조가 바뀜 — 다시 검토</span>
+        <span v-if="row.stale" class="block text-xs font-medium text-accent">대조가 바뀜 — 다시 검토</span>
       </template>
       <template #cell-gross="{ row }"><span class="tabular-nums">{{ row.entry ? won(row.entry.gross_won) : '—' }}</span></template>
       <template #cell-net="{ row }"><span class="font-medium text-ink tabular-nums">{{ row.entry ? won(row.entry.net_won) : '—' }}</span></template>
@@ -252,8 +275,22 @@ async function discard() {
         <span v-if="row.entry" class="block text-xs text-muted tabular-nums">{{ fmtStamp(row.entry.reviewed_at) }}</span>
       </template>
       <template #actions="{ row }">
-        <button v-if="row.outsideRoster" type="button" class="text-sm font-medium text-down hover:underline" @click="removeEntry(row as Row)">빼기</button>
-        <button v-else type="button" class="text-sm font-medium text-brand-500 hover:underline" @click="openEntry(row as Row)">
+        <button
+          v-if="row.outsideRoster"
+          type="button"
+          class="text-sm font-medium text-down hover:underline disabled:opacity-50"
+          :disabled="detailLoading"
+          @click="removeEntry(row as Row)"
+        >
+          빼기
+        </button>
+        <button
+          v-else
+          type="button"
+          class="text-sm font-medium text-brand-500 hover:underline disabled:opacity-50"
+          :disabled="detailLoading"
+          @click="openEntry(row as Row)"
+        >
           {{ row.entry ? '다시 검토' : '검토' }}
         </button>
       </template>
@@ -271,6 +308,7 @@ async function discard() {
       :minutes="entryRow?.minutes ?? 0"
       :gaps="entryRow?.gaps ?? 0"
       @saved="emit('changed')"
+      @refresh="emit('changed')"
     />
 
     <AppModal v-model:open="openOpen" :title="latest ? '정정 차수 열기' : '급여 차수 열기'" width="max-w-lg" :before-close="() => !opening">

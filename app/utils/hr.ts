@@ -25,7 +25,7 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_batch_already_open_or_missing_reason: '작성 중이거나 승인 대기인 차수가 있거나, 정정 차수인데 정정 사유가 없습니다.',
   hr_entry_not_editable: '작성 중인 차수가 아니거나 이 달 명단과 맞지 않는 분입니다.',
   hr_unreviewed_attendance:
-    '이 분의 출결 대조가 끝나지 않았거나 대조한 뒤 출결이 바뀌었습니다. 출결 대조 탭에서 다시 대조해 주세요.',
+    '이 분의 출결 대조가 끝나지 않았거나 대조한 뒤 출결이 바뀌었습니다. 출결 상태만 바뀐 근무는 화면에 「대조함」으로 보일 수 있으니, 출결 대조 탭에서 이 분의 근무를 「다시 대조」해 주세요.',
   hr_unconfirmed_amount: '교육 시간·교육 시급·조정 항목을 확인해 주세요. 교육 시간이 있으면 교육 시급도 있어야 합니다.',
   hr_invalid_adjustment: '조정 항목의 이름(100자 이내)과 금액을 확인해 주세요.',
   hr_batch_not_editable: '작성 중인 차수만 버릴 수 있습니다.',
@@ -58,6 +58,27 @@ export function hrErrorMessage(e: any, fallback = '처리하지 못했습니다.
   if (status === 404) return '서버에 이 HR 기능이 없습니다. 서버 배포 상태를 확인해 주세요.'
   if (status === 403) return HR_ERROR_TEXT.hr_forbidden!
   return `${fallback}${code ? ` (${code})` : ''} 잠시 뒤 다시 시도해 주세요.`
+}
+
+/**
+ * 화면의 catch 블록이 쓴다 — 원래 오류를 콘솔에 남기고 사람이 읽는 문구를 준다. 문구는 대체 문구로 떨어질 수 있어
+ * (`internal`·네트워크 오류) 원인을 콘솔에라도 남겨야 재현 없이 볼 수 있다
+ */
+export function hrFail(label: string, e: unknown, fallback?: string): string {
+  console.error(`[hr] ${label}`, e)
+  return hrErrorMessage(e, fallback)
+}
+
+/**
+ * 명세서 파일을 저장소에 넣다가 난 오류. 저장소 오류의 상태(403 서명 만료·404·413)는 HR 서버 오류가 아니라
+ * `hrErrorMessage` 로 풀면 「HR 권한 없음」처럼 엉뚱하게 읽힌다
+ */
+export function statementStorageMessage(e: unknown): string {
+  const err = e as { message?: string; statusCode?: string | number }
+  const status = String(err?.statusCode ?? '')
+  if (status === '413') return '파일이 너무 큽니다. 5MB 이하 PDF 로 올려 주세요.'
+  if (status === '400' || status === '415') return 'PDF 파일만 올릴 수 있습니다.'
+  return `파일을 저장소에 올리지 못했습니다${err?.message ? ` (${err.message})` : ''}. 다시 골라 올려 주세요.`
 }
 
 /** HR 설정(dbo-admin) 오류 코드의 뜻 */

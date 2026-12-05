@@ -13,7 +13,8 @@ const props = defineProps<{
   gaps: number
 }>()
 const open = defineModel<boolean>('open', { default: false })
-const emit = defineEmits<{ saved: [] }>()
+/** saved: 저장됨 · refresh: 저장은 실패했지만 화면을 다시 읽어야 한다(서버만 아는 낡음·금액 어긋남) */
+const emit = defineEmits<{ saved: []; refresh: [] }>()
 
 const api = useHrApi()
 const toast = useToast()
@@ -76,8 +77,16 @@ async function save() {
     open.value = false
     emit('saved')
   } catch (e: any) {
-    // 총액 = 보조금 + 자체 수익 검사(테이블 check)는 서버 계산과 화면 계산이 어긋났을 때 걸린다 — 다시 읽으면 맞는다
-    error.value = e?.data?.error === 'hr_invalid_data' ? '금액이 서버 계산과 맞지 않습니다. 창을 닫고 새로고침한 뒤 다시 검토해 주세요.' : hrErrorMessage(e)
+    const code: string | undefined = e?.data?.error
+    // hr_invalid_data 는 서버가 이름 붙이지 않은 입력·제약 오류 모두다. 가장 흔한 것은 「총액 = 보조금 + 자체 수익」 검사(화면 계산과
+    // 서버 계산이 어긋남)지만 그것만이라고 단정하지 않는다
+    error.value =
+      code === 'hr_invalid_data'
+        ? '서버가 이 검토를 받지 않았습니다(hr_invalid_data). 화면이 계산한 금액이 서버와 어긋날 때 흔히 납니다. 화면을 새로 읽었으니 다시 저장해 보고, 계속되면 개발 담당에게 알려 주세요.'
+        : hrErrorMessage(e)
+    console.error('[hr] payroll.reviewEntry', e)
+    // 서버만 아는 낡음(출결 상태만 바뀜)이나 금액 어긋남은 다시 읽어야 화면이 따라간다
+    if (code === 'hr_invalid_data' || code === 'hr_unreviewed_attendance') emit('refresh')
   } finally {
     saving.value = false
   }

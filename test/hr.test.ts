@@ -27,6 +27,7 @@ import {
 } from '../app/utils/hrAttendance'
 import {
   entryFormError,
+  entryStale,
   evidenceError,
   evidenceLines,
   latestBatch,
@@ -301,6 +302,25 @@ describe('급여 계산 — 서버와 같은 식', () => {
     ]
     expect(personReviewGaps(shifts, [], 'd1', '2026-11-10')).toBe(2)
     expect(personReviewGaps(shifts.slice(0, 1), [], 'd1', '2026-11-10')).toBe(0)
+  })
+})
+
+describe('검토 뒤 대조가 바뀌었는가', () => {
+  const reviewed = (id: string, minutes: number, over: Partial<HrShift> = {}) =>
+    shift({ id: `s-${id}`, workDate: `2026-11-0${id.length}`, latestReview: review({ id, worked_minutes: minutes }), ...over })
+
+  it('대조 id 묶음과 인정 시간이 지금과 같으면 그대로, 같은 분으로 다시 대조해도 id 가 바뀌면 낡음', () => {
+    const shifts = [reviewed('a', 180), reviewed('bb', 180, { workDate: '2026-11-04' })]
+    const entry = { attendance_review_ids: ['bb', 'a'], recognized_minutes: 360 }
+    expect(entryStale(entry, shifts, 'd1', 'daily')).toBe(false)
+    const again = [reviewed('a', 180), reviewed('cc', 180, { workDate: '2026-11-04' })]
+    expect(entryStale(entry, again, 'd1', 'daily')).toBe(true)
+    expect(entryStale({ ...entry, recognized_minutes: 330 }, shifts, 'd1', 'daily')).toBe(true)
+  })
+
+  it('취소된 근무·다른 사람의 대조는 묶음에 넣지 않는다', () => {
+    const shifts = [reviewed('a', 180), reviewed('x', 60, { state: 'cancelled' }), reviewed('y', 60, { directoryId: 'd2' })]
+    expect(entryStale({ attendance_review_ids: ['a'], recognized_minutes: 180 }, shifts, 'd1', 'daily')).toBe(false)
   })
 })
 

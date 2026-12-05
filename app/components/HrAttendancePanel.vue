@@ -107,7 +107,9 @@ async function submitSingle() {
     single.value = null
     emit('changed')
   } catch (e) {
-    formError.value = hrErrorMessage(e)
+    formError.value = hrFail('attendance.review', e)
+    // 그사이 근무가 취소되거나 승인이 바뀌었을 수 있다 — 표를 지금 상태로
+    emit('changed')
   } finally {
     saving.value = false
   }
@@ -183,12 +185,13 @@ async function runBulk() {
       (done, total) => (bulkProgress.value = { done, total }),
     )
     lastText.value = { reason, evidenceRef }
-    bulkFailures.value = failureLines(result.failed, (p) => `${p.row.name} ${dayLabel(p.row.workDate)}`, (e) => hrErrorMessage(e))
+    bulkFailures.value = failureLines(result.failed, (p) => `${p.row.name} ${dayLabel(p.row.workDate)}`, (e) => hrFail('attendance.bulk', e))
     toast.add({
       title: `${result.done.length}건 대조했습니다.${result.failed.length ? ` ${result.failed.length}건은 실패했습니다.` : ''}`,
       color: result.failed.length ? 'warning' : 'success',
     })
-    selected.value = []
+    // 실패한 근무만 고른 채로 둔다 — 창의 계획 표가 그 근무로 남아, 다시 누르면 실패한 것만 한 번 더 보낸다
+    selected.value = result.failed.map((f) => f.item.row.id)
     if (result.failed.length === 0) bulkOpen.value = false
   } finally {
     bulkRunning.value = false

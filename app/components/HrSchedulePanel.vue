@@ -76,7 +76,7 @@ async function submitDecision() {
     decision.value = null
   } catch (e) {
     // 창을 닫지 않는다 — 「대신 날이 막혔다」 같은 안내를 읽고 보완 안내로 바꿀 수 있게
-    decisionError.value = hrErrorMessage(e)
+    decisionError.value = hrFail('schedule.decide', e)
   } finally {
     deciding.value = false
     emit('changed')
@@ -125,7 +125,7 @@ async function submitSuspension() {
     toast.add({ title: '출근 중단을 기록했습니다.', color: 'success' })
     suspensionOpen.value = false
   } catch (e) {
-    suspensionError.value = hrErrorMessage(e)
+    suspensionError.value = hrFail('schedule.suspension', e)
   } finally {
     saving.value = false
     emit('changed')

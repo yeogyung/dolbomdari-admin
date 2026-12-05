@@ -21,19 +21,25 @@ const queue = ref<HrQueueItem[]>([])
 const loading = ref(false)
 const loadError = ref('')
 let sequence = 0
+/** 기관·달이 바뀌면 목록을 먼저 비운다 — 지난 달 행이 남아 눌리지 않게(창 문구는 차수 자신의 달을 쓴다) */
+let loadedKey = ''
 async function load() {
   if (!institutionId.value) return
+  const key = `${institutionId.value}:${month.value}`
+  if (key !== loadedKey) queue.value = []
   const current = ++sequence
   loading.value = true
   try {
     const res = await api.approvalQueue(institutionId.value, payrollMonth(month.value))
     if (current !== sequence) return
     queue.value = res
+    loadedKey = key
     loadError.value = ''
   } catch (e) {
     if (current !== sequence) return
     queue.value = []
-    loadError.value = hrErrorMessage(e, '승인 대기 목록을 불러오지 못했습니다.')
+    loadedKey = ''
+    loadError.value = hrFail('approval.load', e, '승인 대기 목록을 불러오지 못했습니다.')
   } finally {
     if (current === sequence) loading.value = false
   }
@@ -75,7 +81,7 @@ async function openBatch(row: QueueRow) {
     decisionError.value = ''
     opened.value = { worksiteName: row.worksiteName, detail }
   } catch (e) {
-    toast.add({ title: hrErrorMessage(e, '급여 차수를 불러오지 못했습니다.'), color: 'error' })
+    toast.add({ title: hrFail('approval.open', e, '급여 차수를 불러오지 못했습니다.'), color: 'error' })
   }
 }
 
@@ -87,7 +93,7 @@ async function decide(action: 'approve' | 'return') {
     decisionError.value = '반려 사유를 적어 주세요. 근무지 담당에게 그대로 보입니다.'
     return
   }
-  if (action === 'approve' && !confirm(`${o.worksiteName} ${monthLabel(month.value)} 급여를 승인하시겠습니까? 승인하면 회계가 지급을 확인할 수 있습니다.`)) return
+  if (action === 'approve' && !confirm(`${o.worksiteName} ${monthLabel(o.detail.batch.payroll_month)} 급여 ${revisionLabel(o.detail.batch)}를 승인하시겠습니까? 승인하면 회계가 지급을 확인할 수 있습니다.`)) return
   deciding.value = true
   decisionError.value = ''
   try {
@@ -96,7 +102,7 @@ async function decide(action: 'approve' | 'return') {
     toast.add({ title: action === 'approve' ? '승인했습니다.' : '반려했습니다.', color: 'success' })
     opened.value = null
   } catch (e) {
-    decisionError.value = hrErrorMessage(e)
+    decisionError.value = hrFail('approval.decide', e)
   } finally {
     deciding.value = false
     load()
@@ -137,7 +143,7 @@ async function decide(action: 'approve' | 'return') {
           </span>
         </template>
         <template #actions="{ row }">
-          <button type="button" class="text-sm font-medium text-brand-500 hover:underline" @click="openBatch(row as QueueRow)">
+          <button v-if="!loading" type="button" class="text-sm font-medium text-brand-500 hover:underline" @click="openBatch(row as QueueRow)">
             열어 보기
           </button>
         </template>
@@ -146,7 +152,7 @@ async function decide(action: 'approve' | 'return') {
 
     <AppModal
       v-model:open="openedOpen"
-      :title="opened ? `${opened.worksiteName} ${monthLabel(month)} 급여 ${revisionLabel(opened.detail.batch)}` : ''"
+      :title="opened ? `${opened.worksiteName} ${monthLabel(opened.detail.batch.payroll_month)} 급여 ${revisionLabel(opened.detail.batch)}` : ''"
       width="max-w-5xl"
       :before-close="() => !deciding"
     >

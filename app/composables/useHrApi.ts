@@ -47,16 +47,17 @@ export function useHrApi() {
   const payment = <T>(action: string, data: Record<string, unknown>) => post<T>('/payment', { action, ...data })
 
   /**
-   * 명세서 PDF 올리기 → 게시. 서버가 서명한 올리기 주소로 파일을 넣고(버킷은 서버 전용), 들어간 것을 서버가 확인한 뒤 게시한다.
-   * 올리기는 됐는데 게시가 실패했다면 다시 눌렀을 때 「이미 있음」이 나온다 — 그때는 있는 파일로 게시한다
+   * 명세서 파일을 서버가 서명한 올리기 주소로 넣는다(버킷은 서버 전용). 경로는 사람마다 하나로 정해져 있어
+   * 앞서 올리기만 되고 게시가 안 된 파일이 남아 있으면 「이미 있음」이 난다 — 그때 'exists' 를 돌려준다.
+   * 게시는 따로(`publishStatement`) 부른다. 둘을 묶으면 게시만 실패했을 때 무엇이 남았는지 화면이 알 수 없다
    */
-  async function uploadStatement(entryId: string, file: File) {
-    const target = await payment<{ path: string; token: string; paidOn: string }>('statement_upload_path', { entryId })
+  async function putStatement(target: { path: string; token: string }, file: File): Promise<'uploaded' | 'exists'> {
     const { error } = await supabase.storage
       .from(STATEMENT_BUCKET)
       .uploadToSignedUrl(target.path, target.token, file, { contentType: 'application/pdf' })
-    if (error && !alreadyUploaded(error)) throw error
-    return await payment<{ entryId: string; publishedAt: string }>('publish_statement', { entryId })
+    if (!error) return 'uploaded'
+    if (alreadyUploaded(error)) return 'exists'
+    throw new StatementStorageError(error)
   }
 
   return {
@@ -119,7 +120,19 @@ export function useHrApi() {
     returnBatch: (batchId: string, reason: string) => payroll<HrBatch>('return_batch', { batchId, reason }),
 
     confirmPayment: (batchId: string, paidOn: string) => payment<unknown>('confirm_payment', { batchId, paidOn }),
-    uploadStatement,
+    /** 명세서 올리기 주소. 이미 게시했으면 400 hr_statement_already_published, 지급 확인 전이면 hr_payment_unconfirmed */
+    statementUploadTarget: (entryId: string) =>
+      payment<{ path: string; token: string; paidOn: string }>('statement_upload_path', { entryId }),
+    putStatement,
+    /** 올린 파일을 게시한다. 파일이 없으면 400 hr_statement_missing. 이미 게시했으면 그 결과를 그대로 준다 */
+    publishStatement: (entryId: string) => payment<{ entryId: string; publishedAt: string }>('publish_statement', { entryId }),
+  }
+}
+
+/** 저장소(Storage)가 거절한 올리기 — HR 서버 오류와 문구를 가른다(`statementStorageMessage`) */
+export class StatementStorageError extends Error {
+  constructor(readonly storageError: unknown) {
+    super('statement storage upload failed')
   }
 }
 

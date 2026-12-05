@@ -43,8 +43,10 @@ async function load() {
     loadError.value = ''
   } catch (e) {
     if (current !== sequence) return
-    data.value = null
-    loadError.value = hrErrorMessage(e, '근무지 한 달 기록을 불러오지 못했습니다.')
+    // 같은 근무지·달을 다시 읽다 실패하면 앞 내용을 둔다 — 비우면 패널이 내려가며 여러 건 대조의 실패 명단·열린 창이 사라진다.
+    // 근무지·달을 바꾸면 위 watch 가 먼저 비운다. 처리는 서버가 다시 판정하므로 앞 내용으로 눌러도 잘못 저장되지 않는다
+    const message = hrFail('worksite.load', e, '근무지 한 달 기록을 불러오지 못했습니다.')
+    loadError.value = data.value ? `새로 읽지 못해 아래는 앞서 읽은 내용입니다. ${message}` : message
   } finally {
     if (current === sequence) loading.value = false
   }
