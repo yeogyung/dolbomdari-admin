@@ -28,6 +28,7 @@ const sites = computed(() => {
   return [...own, ...managerSites.value.filter((s) => !seen.has(s.value))]
 })
 async function loadManagerSites() {
+  siteError.value = ''
   const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
   const several = (hrAccess.access.value ?? []).reduce((set, a) => set.add(a.institutionId), new Set<string>()).size > 1
   const found: { label: string; value: string }[] = []
@@ -46,6 +47,15 @@ async function loadManagerSites() {
     }),
   )
   managerSites.value = found.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
+}
+/** 급여 관리자 근무지를 다시 읽는다 — 일부 기관이 실패했을 때 오류 줄의 [다시 읽기]와 [새로고침]이 쓴다 */
+async function retrySites() {
+  await loadManagerSites()
+  if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
+}
+async function refresh() {
+  if (siteError.value) await retrySites()
+  await load()
 }
 const siteError = ref('')
 const sitesReady = ref(false)
@@ -101,8 +111,12 @@ onMounted(async () => {
 
 <template>
   <div class="flex flex-col gap-6">
+    <div v-if="siteError" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-red-600">
+      <span>{{ siteError }} 목록이 일부만 보일 수 있습니다.</span>
+      <AppButton size="sm" variant="outline" @click="retrySites">다시 읽기</AppButton>
+    </div>
     <EmptyState
-      v-if="hrAccess.access.value && sitesReady && sites.length === 0"
+      v-if="hrAccess.access.value && sitesReady && sites.length === 0 && !siteError"
       icon="i-lucide-briefcase"
       title="맡은 HR 근무지가 없습니다."
       description="HR 담당 권한은 운영관리자가 「HR 설정」에서 줍니다."
@@ -111,11 +125,11 @@ onMounted(async () => {
       HR 권한을 확인하지 못했습니다. 잠시 뒤 새로고침해 주세요.
     </p>
 
-    <template v-else-if="sitesReady">
+    <template v-else-if="sitesReady && sites.length">
       <div class="flex flex-wrap items-center gap-2">
         <PillSelect v-model="worksiteId" :options="sites" />
         <PillSelect v-model="month" :options="months" />
-        <AppButton variant="outline" :loading="loading" @click="load">새로고침</AppButton>
+        <AppButton variant="outline" :loading="loading" @click="refresh">새로고침</AppButton>
       </div>
 
       <div role="tablist" class="flex gap-1 border-b border-hairline">
@@ -141,7 +155,6 @@ onMounted(async () => {
         </button>
       </div>
 
-      <p v-if="siteError" role="alert" class="text-sm text-red-600">{{ siteError }}</p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
       <div v-if="loading && !data" class="flex justify-center py-16"><AppSpinner /></div>
 

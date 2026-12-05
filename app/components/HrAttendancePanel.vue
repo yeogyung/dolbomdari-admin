@@ -85,7 +85,7 @@ const addOpen = ref(false)
 
     <DataTable :columns="columns" :rows="rows" :total="rows.length" :paginated="false" empty-text="조건에 맞는 기록이 없습니다.">
       <template #toolbar>
-        <PillSelect v-model="date" :options="[{ label: '날짜 전체', value: '' }, ...dates.map((d) => ({ label: dayLabel(d), value: d }))]" />
+        <PillSelect v-model="date" :options="[{ label: '전체', value: '' }, ...dates.map((d) => ({ label: dayLabel(d), value: d }))]" />
         <PillSelect
           v-model="filter"
           :options="[
