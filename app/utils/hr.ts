@@ -193,6 +193,11 @@ export function hrMonths(today: string): { label: string; value: string }[] {
   return out
 }
 
+/** 주소의 달(`?month=YYYY-MM`)이 고를 수 있는 달이면 그것, 아니면 기본 달 — 다른 화면에서 그 달을 들고 들어올 때 쓴다 */
+export function monthFromQuery(months: { value: string }[], wanted: unknown, fallback: string): string {
+  return typeof wanted === 'string' && months.some((m) => m.value === wanted) ? wanted : fallback
+}
+
 // ── 권한으로 고를 것
 
 export type Choice = { label: string; value: string }

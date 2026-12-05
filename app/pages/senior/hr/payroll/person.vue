@@ -70,6 +70,8 @@ watch(keyText, () => {
 function toList() {
   return navigateTo({ path: '/senior/hr/payroll', query: { worksite: worksiteId.value, month: month.value } })
 }
+/** 시급 미설정을 풀 곳 — 이 달·이 현장의 시급 설정(다른 달에 넣으면 이 달은 계속 미설정이다) */
+const ratesLink = computed(() => ({ path: '/senior/hr/rates', query: { month: month.value, worksite: worksiteId.value } }))
 /** 처리 안 된 근무일 변경 신청을 처리할 곳 — 이 현장·달의 HR 근무지 「근무일 변경」 탭 */
 const scheduleLink = computed(() => ({
   path: '/senior/hr/worksite',
@@ -166,7 +168,7 @@ onMounted(async () => {
         </div>
         <p v-else-if="person.state === 'rate_missing'" role="status" class="text-sm text-accent">
           이 달 이 현장의 시급이 아직 없습니다.
-          <NuxtLink to="/senior/hr/rates" class="font-medium text-brand-500 hover:underline">시급 설정</NuxtLink>
+          <NuxtLink :to="ratesLink" class="font-medium text-brand-500 hover:underline">시급 설정</NuxtLink>
           에서 먼저 정해 주세요.
         </p>
         <p v-if="person.pendingSchedule && !multi" role="status" class="text-sm text-accent">

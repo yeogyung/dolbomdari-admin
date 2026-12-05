@@ -3,6 +3,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import type { HrRateSite } from '~/types/hr'
 import type { Column } from '~/types/table'
+import { isMaybeSaved } from '~/utils/managerKnowledge'
 
 useAdminHeader().setHeader('현장별 월 시급')
 
@@ -13,10 +14,16 @@ const STALE_TEXT = '다른 사람이 먼저 바꿨습니다. 최신 값을 확�
 const api = useHrApi()
 const hrAccess = useHrAccess()
 const toast = useToast()
+const route = useRoute()
 
 const months = hrMonths(todaySeoul())
-/** 처음 달은 이번 달 — 목록 첫째는 다음 달이다 */
-const month = ref(months[1]!.value)
+/**
+ * 처음 달은 주소의 달(개인별 월 급여의 [시급 설정])이 고를 수 있는 달이면 그것, 아니면 이번 달 — 목록 첫째는 다음 달이다.
+ * 지난달 급여를 하다 이번 달 시급을 넣으면 그 행은 바꿀 수 없고 지난달은 계속 시급 미설정이다
+ */
+const month = ref(monthFromQuery(months, route.query.month, months[1]!.value))
+/** 주소로 온 현장 — 처음 읽은 목록에 있으면 그 현장을 고른다(한 번만) */
+let wantedSite = String(route.query.worksite ?? '')
 const institutionId = ref('')
 const institutions = computed(() => institutionsWith(hrAccess.access.value ?? [], 'payroll_manager'))
 const accessReady = ref(false)
@@ -67,7 +74,9 @@ async function load(keepInputs = false) {
     loaded.value = true
     loadError.value = ''
     const before = selectedId.value
-    if (!res.some((s) => s.worksiteId === before)) selectedId.value = res[0]?.worksiteId ?? ''
+    if (wantedSite && res.some((s) => s.worksiteId === wantedSite)) selectedId.value = wantedSite
+    else if (!res.some((s) => s.worksiteId === before)) selectedId.value = res[0]?.worksiteId ?? ''
+    wantedSite = ''
     if (!keepInputs && selectedId.value === before) resetForm()
   } catch (e) {
     if (current !== sequence) return
@@ -110,14 +119,28 @@ async function save() {
     })
     toast.add({ title: '월 시급을 저장했습니다.', color: 'success' })
     await load()
+    // 저장은 됐는데 다시 읽지 못했다 — 표와 폼은 저장 전 값이다(그대로 다시 저장하면 다른 사람이 바꾼 것처럼 막힌다)
+    if (loadError.value) loadError.value = `월 시급은 저장했지만 다시 읽지 못해 아래는 저장 전 값입니다. ${loadError.value}`
   } catch (e) {
     const stale = (e as any)?.data?.error === 'hr_stale_rate'
     const message = hrFail('rates.save', e, '월 시급을 저장하지 못했습니다.')
+    if (isMaybeSaved(e)) {
+      // 응답을 잃었다 — 저장됐는지 모른다. 최신 값을 읽어 두면 다시 저장할 때 막히지 않는다(입력은 둔다)
+      await load(true)
+      formError.value = '월 시급을 저장했는지 확인하지 못했습니다. 최신 값을 다시 읽으니 아래 이력 맨 위가 방금 넣은 값이면 저장된 것입니다. 아니면 다시 저장해 주세요.'
+      return
+    }
     if (stale) {
       await load(true)
       // 다시 읽었더니 이 현장이 목록에서 사라졌으면 폼이 없어지므로 페이지 오류 줄에 알린다
-      if (!sites.value.some((s) => s.worksiteId === site.worksiteId)) {
+      const now = sites.value.find((s) => s.worksiteId === site.worksiteId)
+      if (!now) {
         loadError.value = STALE_TEXT
+        return
+      }
+      // 지금 값이 넣은 값과 같으면 앞서 응답을 잃은 저장이 들어갔거나 다른 사람이 같은 값을 넣은 것이다
+      if (now.current?.hourlyRateWon === won10) {
+        formError.value = `이미 ${won(won10)}으로 저장돼 있습니다. 아래 이력을 확인해 주세요.`
         return
       }
     }

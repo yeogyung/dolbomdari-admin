@@ -79,6 +79,8 @@ function attendanceLink(r: HrPayrollRow) {
   const tab = r.checkCount === 0 && r.pendingSchedule ? 'schedule' : 'attendance'
   return { path: '/senior/hr/worksite', query: { worksite: worksiteId.value, month: month.value, tab } }
 }
+/** 시급 미설정의 이동처 — 이 달·이 현장의 시급 설정(다른 달에 넣으면 이 달은 계속 미설정이다) */
+const ratesLink = computed(() => ({ path: '/senior/hr/rates', query: { month: month.value, worksite: worksiteId.value } }))
 function personLink(r: HrPayrollRow) {
   return { path: '/senior/hr/payroll/person', query: { worksite: worksiteId.value, directory: r.directoryId, month: month.value } }
 }
@@ -178,7 +180,7 @@ onMounted(async () => {
                 <NuxtLink v-if="row.state === 'attendance_needed'" :to="attendanceLink(row as HrPayrollRow)" class="text-brand-500 hover:underline">
                   출결 확인
                 </NuxtLink>
-                <NuxtLink v-if="row.state === 'rate_missing'" to="/senior/hr/rates" class="text-brand-500 hover:underline">시급 설정</NuxtLink>
+                <NuxtLink v-if="row.state === 'rate_missing'" :to="ratesLink" class="text-brand-500 hover:underline">시급 설정</NuxtLink>
                 <NuxtLink :to="personLink(row as HrPayrollRow)" class="text-brand-500 hover:underline">개인 상세</NuxtLink>
               </template>
             </div>

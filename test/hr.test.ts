@@ -6,6 +6,7 @@ import {
   dayLabel,
   hrErrorMessage,
   hrMonths,
+  monthFromQuery,
   hrSetupErrorMessage,
   hrSetupUnsupported,
   institutionsWith,
@@ -126,6 +127,16 @@ describe('표기', () => {
     expect(months.slice(0, 3).map((m) => m.value)).toEqual(['2027-01', '2026-12', '2026-11'])
     expect(months[0]!.label).toBe('2027년 1월')
     expect(months.at(-1)!.value).toBe('2026-02')
+  })
+
+  it('주소의 달 — 고를 수 있는 달이면 그것, 아니면 기본 달', () => {
+    const months = hrMonths('2026-12-05')
+    expect(monthFromQuery(months, '2026-11', '2026-12')).toBe('2026-11')
+    expect(monthFromQuery(months, '2027-01', '2026-12')).toBe('2027-01')
+    expect(monthFromQuery(months, '2025-11', '2026-12')).toBe('2026-12')
+    expect(monthFromQuery(months, '2026-11-01', '2026-12')).toBe('2026-12')
+    expect(monthFromQuery(months, undefined, '2026-12')).toBe('2026-12')
+    expect(monthFromQuery(months, ['2026-11'], '2026-12')).toBe('2026-12')
   })
 })
 
