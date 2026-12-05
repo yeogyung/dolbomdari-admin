@@ -25,7 +25,13 @@ const toast = useToast()
 const firstDay = computed(() => payrollMonth(props.month))
 const form = ref({ payDate: '', file: null as File | null, checked: false, reason: '' })
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+/** 폼 안의 입력 오류 — 폼이 내려가거나 확정본이 바뀌면 지운다 */
 const error = ref('')
+/**
+ * 확정 결과 안내(서버 거절·기존 판 반복). 다시 읽은 뒤 폼이 내려가도 남아야 해서 폼 밖에 둔다.
+ * 다음에 누를 때 지운다
+ */
+const notice = ref('')
 
 /**
  * 올리기는 됐는데 확정이 실패한 명세서. 같은 파일을 고른 채 다시 누르면 다시 올리지 않고 이 경로로 확정한다.
@@ -78,13 +84,23 @@ function pickFile(event: Event) {
 function resetForm() {
   form.value = { payDate: '', file: null, checked: false, reason: '' }
   uploaded.value = null
+  error.value = ''
   if (fileInput.value) fileInput.value.value = ''
 }
 
+// 폼이 내려가거나(확정·여러 현장) 확정본이 바뀌면 고른 파일·올려 둔 경로·체크·지급일·사유·입력 오류를 모두 버린다.
+// 폼은 v-if 라 다시 보일 때 파일 칸이 빈 칸으로 새로 생기는데, 남은 `form.file`·`uploaded` 로 [확정본 교체]가 켜져
+// 예전 금액에 맞춰 고른 PDF 나 이미 확정에 쓴 경로가 나가지 않게 한다
+watch([showForm, () => props.person.confirmation?.id ?? null], ([shown, id], [, oldId]) => {
+  if (!shown || id !== oldId) resetForm()
+})
+
 async function submit() {
   if (busy.value || props.disabled || props.locked) return
+  // 누를 때의 사람 값 — 응답이 이 값이 알던 판이면 새 판이 아니다(`isNewConfirmation`)
   const p = props.person
   const f = form.value
+  notice.value = ''
   error.value = blocked.value ?? ''
   if (!error.value && f.payDate < firstDay.value) error.value = HR_ERROR_TEXT.hr_invalid_pay_date!
   if (!error.value && hasConfirmation.value && f.reason.trim().length > CORRECTION_REASON_MAX) {
@@ -95,6 +111,8 @@ async function submit() {
   if (error.value || !file) return
 
   busy.value = true
+  /** 앞서 올려 둔 경로를 다시 쓰는 누름인가 — 앞선 확정이 응답만 잃고 저장됐을 수 있다 */
+  const reused = !!uploaded.value
   try {
     let path = uploaded.value?.path
     if (!path) {
@@ -103,13 +121,20 @@ async function submit() {
       uploaded.value = { path: target.path, fileName: file.name, fileSize: file.size }
       path = target.path
     }
-    await api.confirmPay({
+    const result = await api.confirmPay({
       ...props.personKey,
       expected: confirmExpected(p),
       payDate: f.payDate,
       statementPath: path,
       ...(hasConfirmation.value ? { correctionReason: f.reason.trim() } : {}),
     })
+    if (!isNewConfirmation(result.id, p)) {
+      // 같은 경로로 다시 부른 것이라 서버가 이미 있는 판을 돌려줬다 — 교체는 일어나지 않았다
+      resetForm()
+      notice.value = '이미 확정된 판이 그대로 있습니다. 교체하려면 새 PDF를 골라 다시 눌러 주세요.'
+      emit('changed')
+      return
+    }
     toast.add({
       title: `${p.name} ${monthLabel(props.month)} 급여를 확정하고 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.`,
       color: 'success',
@@ -124,19 +149,29 @@ async function submit() {
     }
     const code: string | undefined = (e as any)?.data?.error
     const message = hrFail('payroll.confirm', e, '확정하지 못했습니다.')
+    if (!code) {
+      // 보내지 못했거나 응답을 잃었다 — 다시 읽지 않고 그대로 다시 누르게 한다(올려 둔 경로를 다시 쓴다)
+      error.value = message
+      return
+    }
+    // 서버가 거절했다. 지금 상태를 다시 읽고, 다시 읽은 뒤 폼이 내려가도 보이게 결과는 폼 밖 안내로 둔다
     if (code === 'hr_stale_payroll') {
       form.value.checked = false
-      error.value = '화면을 연 뒤 근무·시급·항목이 바뀌어 최신 값으로 다시 읽었습니다. 바뀐 값을 확인하고 다시 체크해 주세요.'
+      notice.value = '화면을 연 뒤 근무·시급·항목이 바뀌어 최신 값으로 다시 읽었습니다. 바뀐 값을 확인하고 다시 체크해 주세요.'
     } else if (code === 'hr_already_confirmed') {
       uploaded.value = null
-      error.value = '이미 확정된 급여입니다(다른 창이나 다른 사람이 먼저 확정했습니다). 아래 확정 이력을 확인해 주세요.'
+      notice.value = '이미 확정된 급여입니다(다른 창이나 다른 사람이 먼저 확정했습니다). 아래 확정 이력을 확인해 주세요.'
+    } else if (code === 'hr_invalid_statement' && reused) {
+      // 올려 둔 경로로 다시 눌렀는데 그 경로의 확정본이 지급일만 다르게 이미 있다 — 앞선 확정이 응답만 잃고 저장됐다
+      uploaded.value = null
+      notice.value =
+        '앞서 누른 확정이 이미 저장됐습니다(그때 고른 지급일로). 아래 확정 이력을 확인하고, 바꾸려면 새 PDF를 골라 확정본을 교체해 주세요.'
     } else {
       // 경로가 이 사람·달의 것이 아니거나 저장소에 없으면 다음에 누를 때 새로 올린다
       if (code === 'hr_invalid_statement' || code === 'hr_statement_missing') uploaded.value = null
-      error.value = message
+      notice.value = message
     }
-    // 서버가 거절했으면 지금 상태를 다시 읽는다. 보내지 못했거나 응답을 잃었으면(코드 없음) 그대로 두고 다시 누르게 한다
-    if (code) emit('changed')
+    emit('changed')
   } finally {
     busy.value = false
   }
@@ -212,6 +247,7 @@ const dotted = (date: string) => date.replaceAll('-', '.')
     <p v-else-if="person.state === 'confirmed'" class="text-sm text-up">
       확정했습니다. 근무·시급·항목이 바뀌면 [확정본 교체]가 열립니다.
     </p>
+    <p v-if="notice" role="alert" class="text-sm text-red-600">{{ notice }}</p>
 
     <form v-if="showForm" class="flex flex-col gap-3" :inert="busy" @submit.prevent="submit">
       <FormField label="지급일" required hint="기관이 확인한 지급일. 급여 달 1일 이후">

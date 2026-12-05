@@ -37,6 +37,7 @@ import {
   confirmKey,
   expectedPayText,
   hasEarlierConfirmation,
+  isNewConfirmation,
   itemFormError,
   parseAmountWon,
   statementFileError,
@@ -407,5 +408,18 @@ describe('급여 목록·상세 표기', () => {
     expect(statementFileError({ type: 'image/png', size: 1000 })).toContain('PDF')
     expect(statementFileError({ type: '', size: 1000 })).toContain('PDF')
     expect(statementFileError({ type: 'application/pdf', size: 0 })).toContain('빈 파일')
+  })
+
+  it('확정 응답이 새 판인가 — 누르기 전에 알던 판(현재 확정본·이력)이면 같은 경로 반복이 돌려준 기존 판이다', () => {
+    const none = { confirmation: null, confirmations: [] }
+    expect(isNewConfirmation('c1', none)).toBe(true)
+    const one = { confirmation, confirmations: [{ id: 'c1' }] }
+    expect(isNewConfirmation('c2', one)).toBe(true)
+    // 응답을 잃은 뒤 다시 읽어 그 판이 이미 현재 확정본이 된 상태에서 같은 경로로 누른 경우
+    expect(isNewConfirmation('c1', one)).toBe(false)
+    // 현재 확정본이 아닌 지난 판이 돌아온 경우도 새 판이 아니다
+    const two = { confirmation: { ...confirmation, id: 'c2', revision: 2 }, confirmations: [{ id: 'c2' }, { id: 'c1' }] }
+    expect(isNewConfirmation('c1', two)).toBe(false)
+    expect(isNewConfirmation('c3', two)).toBe(true)
   })
 })

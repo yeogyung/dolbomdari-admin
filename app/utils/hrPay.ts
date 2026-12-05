@@ -44,6 +44,17 @@ export function expectedPayText(p: HrPersonMonth): string {
 }
 
 /**
+ * 확정 응답이 이번 누름으로 새로 생긴 판인가. 서버는 같은 명세서 경로·지급일로 다시 부르면 이미 있는 확정본을 그대로
+ * 돌려준다(반복 클릭·응답 유실 재시도). 누르기 전 화면이 알던 판(현재 확정본·이력)이 돌아왔으면 교체는 일어나지 않았다
+ */
+export function isNewConfirmation(
+  returnedId: string,
+  before: { confirmation: { id: string } | null; confirmations: { id: string }[] },
+): boolean {
+  return before.confirmation?.id !== returnedId && !before.confirmations.some((c) => c.id === returnedId)
+}
+
+/**
  * 확정본이 있는데 상태가 확정·확정 후 변경이 아니다(출결 보완 필요·시급 미설정 등). 시니어는 그 확정본을 계속 본다 —
  * 상태 문구에 가려 교체가 필요하다는 것을 놓치지 않게 「확정본 있음」을 붙인다
  */
