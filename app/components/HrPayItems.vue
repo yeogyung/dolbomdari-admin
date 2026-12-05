@@ -1,8 +1,9 @@
 <!-- HR 기관 확인 지급·공제 — 급여 관리자가 사람·달의 추가 지급·공제를 사유와 함께 넣고 빼거나 「없음」을 확인한다 (/dbo/hr/pay:add_item·remove_item·confirm_no_items·clear_no_items) -->
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { HrPayItem, HrPayrollPerson } from '~/types/hr'
 import type { PersonKey } from '~/composables/useHrApi'
+import { isMaybeSaved } from '~/utils/managerKnowledge'
 
 const props = defineProps<{
   person: HrPayrollPerson
@@ -38,6 +39,17 @@ let pending: { id: string; sig: string } | null = null
 
 const hasItems = computed(() => props.person.items.length > 0)
 
+// 응답을 잃은 항목이 다시 읽은 목록에 있으면 들어간 것이다 — 폼과 보낸 id 를 비워, 고쳐 다시 눌러 두 벌이 되지 않게 한다
+watch(
+  () => props.person.items,
+  (items) => {
+    if (!pending || !items.some((i) => i.id === pending!.id)) return
+    pending = null
+    form.value = emptyForm()
+    error.value = '응답은 받지 못했지만 항목이 들어갔습니다. 목록을 확인해 주세요.'
+  },
+)
+
 async function run(what: string, task: () => Promise<void>) {
   if (busy.value || props.locked) return
   busy.value = true
@@ -45,6 +57,10 @@ async function run(what: string, task: () => Promise<void>) {
   error.value = ''
   try {
     await task()
+  } catch (e) {
+    // 요청 밖에서 난 예외(예: crypto.randomUUID 가 없는 브라우저) — 말없이 묻히지 않게
+    console.error('[hr] payroll.items', e)
+    error.value = '처리하지 못했습니다.'
   } finally {
     busy.value = false
     working.value = null
@@ -74,10 +90,15 @@ function add() {
       form.value = emptyForm()
       toast.add({ title: `${KIND_LABELS[body.kind]} 「${body.label}」 ${won(body.amountWon)}을 넣었습니다.`, color: 'success' })
     } catch (e) {
-      if ((e as any)?.data?.error === 'hr_item_conflict') {
+      if (isMaybeSaved(e)) {
+        // 들어갔는지 모른다 — 폼과 보낸 id 를 둔다. 같은 내용으로 다시 누르면 같은 id 라 두 번 들어가지 않는다.
+        // 다시 읽은 목록에 그 id 가 있으면 위 watch 가 폼을 비운다
+        console.error('[hr] payroll.addItem', e)
+        error.value ='넣었는지 확인하지 못했습니다. 목록을 다시 읽으니 같은 항목이 있는지 확인해 주세요. 없으면 내용을 고치지 말고 다시 눌러 주세요.'
+      } else if ((e as any)?.data?.error === 'hr_item_conflict') {
         pending = null
         console.error('[hr] payroll.addItem', e)
-        error.value = '같은 항목 번호로 다른 내용이 이미 있어 목록을 다시 읽었습니다. 목록을 확인한 뒤 다시 넣어 주세요.'
+        error.value = '같은 항목 번호로 다른 내용이 이미 있어 넣지 않았습니다. 목록을 다시 읽으니 확인한 뒤 다시 넣어 주세요.'
       } else {
         error.value = hrFail('payroll.addItem', e, '항목을 넣지 못했습니다.')
       }
@@ -93,7 +114,11 @@ function remove(item: HrPayItem) {
       await api.removeItem(item.id)
       toast.add({ title: `「${item.label}」 항목을 뺐습니다. 뺀 항목은 기록으로 남습니다.`, color: 'success' })
     } catch (e) {
-      error.value = hrFail('payroll.removeItem', e, '항목을 빼지 못했습니다.')
+      const message = hrFail('payroll.removeItem', e, '항목을 빼지 못했습니다.')
+      // 빼기는 다시 눌러도 같은 결과라(이미 뺀 항목은 그대로) 남아 있으면 다시 누르게 한다
+      error.value = isMaybeSaved(e)
+        ? `「${item.label}」 항목을 뺐는지 확인하지 못했습니다. 목록을 다시 읽으니 그 항목이 아직 있는지 확인해 주세요. 있으면 다시 눌러 주세요.`
+        : message
     }
     emit('changed')
   })
@@ -105,7 +130,10 @@ function setNoItems(value: boolean) {
       if (value) await api.confirmNoItems(props.personKey)
       else await api.clearNoItems(props.personKey)
     } catch (e) {
-      error.value = hrFail('payroll.noItems', e, '「추가 지급·공제 없음」을 바꾸지 못했습니다.')
+      const message = hrFail('payroll.noItems', e, '「추가 지급·공제 없음」을 바꾸지 못했습니다.')
+      error.value = isMaybeSaved(e)
+        ? '「추가 지급·공제 없음」을 바꿨는지 확인하지 못했습니다. 다시 읽으니 체크 상태를 확인해 주세요. 바뀌지 않았으면 다시 눌러 주세요.'
+        : message
     }
     emit('changed')
   })
