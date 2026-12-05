@@ -141,6 +141,8 @@ export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
     case 'confirmed':
       return '이미 확정했고 바뀐 것이 없습니다.'
   }
+  // 확정할 수 있는 상태만 통과시킨다. 서버가 나중에 새 상태를 내도 그 상태로는 확정하지 않는다
+  if (p.state !== 'ready' && p.state !== 'changed_after_confirm') return '지금 상태에서는 확정할 수 없습니다. 새로고침해 상태를 확인해 주세요.'
   if (!f.payDate) return '지급일을 골라 주세요.'
   if (!f.file) return '기관이 확인한 개인 명세서 PDF를 골라 주세요.'
   if (p.confirmation && !f.reason.trim()) return '확정본을 교체하는 사유를 적어 주세요.'

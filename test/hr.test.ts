@@ -299,6 +299,13 @@ describe('사람별 급여', () => {
     expect(canConfirm(month(), ok)).toBeNull()
   })
 
+  it('모르는 상태는 막는다 — 확인 중·확정 후 변경만 확정할 수 있다', () => {
+    const confirmation = { id: 'c1', revision: 1, netWon: 700000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
+    expect(canConfirm(month({ state: 'archived' as HrPersonMonth['state'] }), ok)).toContain('확정할 수 없')
+    expect(canConfirm(month({ state: 'ready' }), ok)).toBeNull()
+    expect(canConfirm(month({ state: 'changed_after_confirm', confirmation }), { ...ok, reason: '정정' })).toBeNull()
+  })
+
   it('확정 후 변경이나 확정본이 있으면 교체 사유가 필요하다', () => {
     const confirmation = { id: 'c1', revision: 1, netWon: 700000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
     expect(canConfirm(month({ state: 'changed_after_confirm', confirmation }), ok)).toContain('사유')
