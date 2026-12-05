@@ -423,4 +423,4 @@ PDF·PNG(여러 장은 세로로 이어 붙인 한 장)로 저장한다. 공개 
 - [x] Task 8 — HR 근무지 「출결 확인」 탭·출결 검토 창·누락 근무일 추가 창, 근무지 고르기에 급여 관리자 기관 근무지 포함. vitest 733, 빌드 성공, 타입 오류 16건(기준과 같음)
 - [x] Task 9 — 현장별 월 시급 화면(`/senior/hr/rates`, 급여 관리자 전용). vitest 733, 빌드 성공, 타입 오류 16건(기준과 같음)
 - [x] Task 10 — 개인별 월 급여 목록(`/senior/hr/payroll`)과 개인 급여 상세(`/senior/hr/payroll/person`), 지급·공제(`HrPayItems`)·확정(`HrConfirmPanel`) 컴포넌트, `parseAmountWon` 등 순수 함수. vitest 739, 빌드 성공, 타입 오류 16건(기준과 같음)
-- [ ] Task 11 — 메뉴·라우트 가드(현장별 월 시급·개인별 월 급여), HR 설정 안내 문구, 전체 타입 검사·빌드
+- [x] Task 11 — 메뉴(HR 근무지·현장별 월 시급·개인별 월 급여·HR 설정)·라우트 가드·사이드바 표시 규칙(`hrMenuVisible`), HR 설정 안내 문구, HR 근무지 화면이 `useHrManagerSites` 를 쓰게 정리. 옛 화면·컴포넌트 잔재 없음 확인. 리뷰는 컨트롤러 몫

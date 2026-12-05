@@ -1,4 +1,4 @@
-<!-- HR 설정 — master 가 HR 기관·HR 근무지(시범 근무지)·역할 권한(담당·급여 승인·회계)을 넣고 뺀다 (dbo-admin /hr/*) -->
+<!-- HR 설정 — master 가 HR 기관·HR 근무지(시범 근무지)·권한(근무지 담당·급여 관리자)을 넣고 뺀다 (dbo-admin /hr/*) -->
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type { Column } from '~/types/table'
@@ -213,8 +213,8 @@ async function revoke(id: string, label: string) {
 
     <template v-else>
       <p class="text-sm text-muted">
-        HR 은 시범 근무지에서만 돕니다. 기관을 만들고, 근무지를 HR 근무지로 넣은 뒤, 근무지마다 담당 권한을 주고 기관에 급여 승인·회계 권한을 줍니다.
-        급여 승인과 회계는 운영관리자 계정만 받을 수 있고, 같은 사람이 제출한 급여는 그 사람이 승인할 수 없습니다.
+        HR 은 시범 근무지에서만 돕니다. 기관을 만들고, 근무지를 HR 근무지로 넣은 뒤, 근무지마다 근무지 담당을 주고 기관에 급여 관리자를 줍니다.
+        급여 관리자는 운영관리자나 담당자 계정이 받을 수 있고(수요처 계정은 받을 수 없습니다), 개인별로 그 달을 확정하고 명세서를 게시합니다.
       </p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
       <p v-if="auxError" class="text-sm font-medium text-accent">{{ auxError }}</p>

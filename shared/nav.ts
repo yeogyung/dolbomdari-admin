@@ -65,10 +65,14 @@ function jobsApp(): AppNav {
 export const ATTENDANCE_REQUESTS_PATH = '/senior/attendance-requests'
 
 /**
- * HR(근무·급여, 2026-12-05) — 담당 화면. 담당자·수요처에게는 이 화면 하나만 열고, HR 담당 권한이 없으면 사이드바가 숨긴다(`AppSidebar`).
- * 승인·지급·설정은 서버가 운영관리자(master)만 받는다. 주소가 서로의 앞부분이 아니게 둔다 — 활성 메뉴 판정이 앞부분 일치다
+ * HR(근무·급여, 2026-12-05) — 근무지 담당 화면. 담당자·수요처에게 열고, HR 권한 행이 없으면 사이드바가 숨긴다(`AppSidebar`).
+ * 권한은 둘이다 — 근무지 담당(operator)은 근무지 하나, 급여 관리자(payroll_manager)는 기관 전체(운영관리자·담당자만)다.
+ * 돈 화면(현장별 월 시급·개인별 월 급여)은 급여 관리자 몫이라 담당자에게만 열고 수요처에는 막는다. 설정은 master 만 한다.
+ * 주소가 서로의 앞부분이 아니게 둔다 — 활성 메뉴 판정이 앞부분 일치다
  */
 export const HR_WORKSITE_PATH = '/senior/hr/worksite'
+export const HR_RATES_PATH = '/senior/hr/rates'
+export const HR_PAYROLL_PATH = '/senior/hr/payroll'
 
 // 시니어 출퇴근·채팅 앱 — dbo-admin API 연동
 const seniorApp: AppNav = {
@@ -94,6 +98,8 @@ const seniorApp: AppNav = {
       label: '근무·급여(HR)',
       items: [
         { label: 'HR 근무지', icon: 'i-lucide-calendar-clock', to: HR_WORKSITE_PATH },
+        { label: '현장별 월 시급', icon: 'i-lucide-banknote', to: HR_RATES_PATH },
+        { label: '개인별 월 급여', icon: 'i-lucide-wallet', to: HR_PAYROLL_PATH },
         { label: 'HR 설정', icon: 'i-lucide-settings-2', to: '/senior/hr/setup' },
       ],
     },
@@ -143,7 +149,7 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
     ]
   }
 
-  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서·HR 근무지
+  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서·HR 근무지·월 시급·월 급여
   if (role === 'manager') return [seniorOnly([...MANAGER_EXACT_PATHS, ...MANAGER_PATHS], '/senior/attendance')]
 
   // 수요처 담당자 — 근무지·근무표(읽기만)·출퇴근 기록·HR 근무지. 첫 화면은 오늘 출결이다(QA 2026-11-02 PARTNER-04)
@@ -155,7 +161,8 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
  * 휴무 관리(2026-10-27)·조정 요청(2026-11-04, QA PARTNER-02)은 서버가 맡은 근무지로 범위를 좁힌다.
  * 공지(QA 2026-11-07 MGR-01)는 작성·보낸 공지 상세, FAQ(MGR-05)는 목록·상세(읽기)·등록 — 앱과 같은 API·권한이다.
  */
-const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/holidays', '/senior/notices', '/senior/faqs']
+// 개인별 월 급여는 아래 개인 급여 상세(`/senior/hr/payroll/person`)까지 연다
+const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/holidays', '/senior/notices', '/senior/faqs', HR_PAYROLL_PATH]
 
 /**
  * 담당자에게 **그 주소 하나만** 연 화면 — 맡은 근무지 대시보드·월별 리포트(QA 2026-11-07 MGR-03 · MGR-04, 결정 D4).
@@ -174,6 +181,7 @@ const MANAGER_EXACT_PATHS = [
   '/senior/documents/new',
   // HR 담당 화면(2026-12-05) — 권한은 서버가 HR 권한 행으로 판정한다
   HR_WORKSITE_PATH,
+  HR_RATES_PATH,
 ]
 
 /** 연 화면 아래에서도 담당자에게 막는 주소 — 문자 실패 모아 보기는 전체 발송 기록이라 master 몫이다 */
@@ -197,6 +205,22 @@ const WORKSITE_PATHS = ['/senior/worksites', '/senior/roster', '/senior/attendan
 /** 수요처 담당자가 이 경로에 들어갈 수 있는가 */
 export function worksiteAllows(path: string): boolean {
   return allows(WORKSITE_PATHS, path)
+}
+
+/**
+ * 사이드바의 HR 메뉴를 이 롤·HR 권한 행으로 보일지(R21). `access` 가 null 이면 아직 모르거나 못 읽은 것이라 숨기지 않는다 —
+ * 못 읽었다고 일을 막지 않는다(수요처의 돈 화면만 권한과 상관없이 늘 숨긴다. 가드가 막는다).
+ * 담당자·수요처의 「HR 근무지」는 근무지 담당 또는 급여 관리자 행이 있을 때, 돈 화면은 담당자가 급여 관리자 행이 있을 때만 보인다.
+ * master·기관 관리자는 메뉴 목록이 정한 그대로다
+ */
+export function hrMenuVisible(role: NavRole, to: string, access: { permission: string }[] | null): boolean {
+  const money = to === HR_RATES_PATH || to === HR_PAYROLL_PATH
+  if (money && role === 'worksite') return false
+  if (role !== 'manager' && role !== 'worksite') return true
+  if (access === null) return true
+  if (to === HR_WORKSITE_PATH) return access.some((a) => a.permission === 'operator' || a.permission === 'payroll_manager')
+  if (money) return access.some((a) => a.permission === 'payroll_manager')
+  return true
 }
 
 /**

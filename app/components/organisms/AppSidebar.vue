@@ -1,6 +1,6 @@
 <!-- 유기체: 좌측 사이드바 — 앱 스위처 + 앱별 네비게이션 (디자인 시안 기준) -->
 <script setup lang="ts">
-import { getApps, appKeyForPath, phoneAllows, ATTENDANCE_REQUESTS_PATH, HR_WORKSITE_PATH } from '#shared/nav'
+import { getApps, appKeyForPath, phoneAllows, hrMenuVisible, ATTENDANCE_REQUESTS_PATH } from '#shared/nav'
 
 const route = useRoute()
 const supabase = useSupabase()
@@ -31,18 +31,19 @@ const activeApp = computed(
 )
 
 /*
- * 「HR 근무지」는 HR 담당 권한이 있는 담당자·수요처에게만 보인다(2026-12-05). 대부분의 근무지는 HR 이 아니라
+ * HR 메뉴는 HR 권한 행에 따라 보인다(R21, `hrMenuVisible`). 「HR 근무지」는 담당자·수요처에게 근무지 담당 또는 급여 관리자 권한이 있을 때,
+ * 「현장별 월 시급」·「개인별 월 급여」는 담당자에게 급여 관리자 권한이 있을 때만이다. 대부분의 근무지는 HR 이 아니라
  * 메뉴만 있고 빈 화면이 된다. 권한을 아직 모르거나 못 읽었으면 보인다 — 못 읽었다고 일을 막지 않는다
  */
 const hrAccess = useHrAccess()
 const hrScoped = computed(() => me.value?.role === 'manager' || me.value?.role === 'worksite')
 watch(hrScoped, (scoped) => scoped && hrAccess.load(), { immediate: true })
-const hideHrWorksite = computed(
-  () => hrScoped.value && hrAccess.access.value !== null && !hrAccess.access.value.some((a) => a.permission === 'operator'),
-)
 const sections = computed(() =>
   (activeApp.value?.sections ?? [])
-    .map((s) => ({ ...s, items: s.items.filter((i) => !(i.to === HR_WORKSITE_PATH && hideHrWorksite.value)) }))
+    .map((s) => ({
+      ...s,
+      items: s.items.filter((i) => !me.value || hrMenuVisible(me.value.role, i.to, hrScoped.value ? hrAccess.access.value : null)),
+    }))
     .filter((s) => s.items.length > 0),
 )
 

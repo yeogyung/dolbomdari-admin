@@ -21,46 +21,24 @@ const months = hrMonths(today)
 /** 처음 달은 주소의 달(개인별 월 급여의 [출결 확인])이 고를 수 있는 달이면 그것, 아니면 이번 달 — 목록 첫째는 다음 달(미리 낸 신청용)이다 */
 const queryMonth = String(route.query.month ?? '')
 const month = ref(months.some((m) => m.value === queryMonth) ? queryMonth : months[1]!.value)
-/** 급여 관리자 기관의 HR 근무지 — `rates` 응답에서 기관마다 한 번 읽는다 */
-const managerSites = ref<{ label: string; value: string }[]>([])
+/** 급여 관리자 기관의 HR 근무지 — 기관마다 `rates` 를 한 번 읽는다(`useHrManagerSites`) */
+const managerSites = useHrManagerSites()
+const siteError = managerSites.error
 const sites = computed(() => {
   const own = operatorSites(hrAccess.access.value ?? [])
   const seen = new Set(own.map((s) => s.value))
-  return [...own, ...managerSites.value.filter((s) => !seen.has(s.value))]
+  return [...own, ...managerSites.sites.value.filter((s) => !seen.has(s.value))]
 })
-async function loadManagerSites() {
-  siteError.value = ''
-  const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
-  const several = (hrAccess.access.value ?? []).reduce((set, a) => set.add(a.institutionId), new Set<string>()).size > 1
-  const found: { label: string; value: string }[] = []
-  const seen = new Set<string>()
-  await Promise.all(
-    institutions.map(async (inst) => {
-      try {
-        for (const w of await api.rates(inst.value, payrollMonth(currentMonth))) {
-          if (seen.has(w.worksiteId)) continue
-          seen.add(w.worksiteId)
-          found.push({ value: w.worksiteId, label: several ? `${w.worksiteName} · ${inst.label}` : w.worksiteName })
-        }
-      } catch (e) {
-        siteError.value = hrFail('worksite.sites', e, '급여 관리 기관의 근무지를 불러오지 못했습니다.')
-      }
-    }),
-  )
-  managerSites.value = found.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
-}
 /** 급여 관리자 근무지를 다시 읽는다 — 일부 기관이 실패했을 때 오류 줄의 [다시 읽기]와 [새로고침]이 쓴다 */
 async function retrySites() {
-  await loadManagerSites()
+  await managerSites.load()
   if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
 }
 async function refresh() {
   if (siteError.value) await retrySites()
   await load()
 }
-const siteError = ref('')
 const sitesReady = ref(false)
-const currentMonth = today.slice(0, 7)
 const worksiteId = ref('')
 const tab = ref<Tab>(TABS.some((t) => t.key === route.query.tab) ? (route.query.tab as Tab) : 'schedule')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t } }))
@@ -104,7 +82,7 @@ const pendingCount = computed(() => data.value?.schedule.filter((r) => r.status 
 
 onMounted(async () => {
   await hrAccess.load(true)
-  await loadManagerSites()
+  await managerSites.load()
   sitesReady.value = true
   // 주소의 근무지(개인별 월 급여의 [출결 확인])가 고를 수 있는 곳이면 그것을 연다
   const wanted = String(route.query.worksite ?? '')
