@@ -18,8 +18,9 @@ const router = useRouter()
 
 const today = todaySeoul()
 const months = hrMonths(today)
-/** 처음 달은 이번 달 — 목록 첫째는 다음 달(미리 낸 신청용)이다 */
-const month = ref(months[1]!.value)
+/** 처음 달은 주소의 달(개인별 월 급여의 [출결 확인])이 고를 수 있는 달이면 그것, 아니면 이번 달 — 목록 첫째는 다음 달(미리 낸 신청용)이다 */
+const queryMonth = String(route.query.month ?? '')
+const month = ref(months.some((m) => m.value === queryMonth) ? queryMonth : months[1]!.value)
 /** 급여 관리자 기관의 HR 근무지 — `rates` 응답에서 기관마다 한 번 읽는다 */
 const managerSites = ref<{ label: string; value: string }[]>([])
 const sites = computed(() => {
@@ -105,7 +106,10 @@ onMounted(async () => {
   await hrAccess.load(true)
   await loadManagerSites()
   sitesReady.value = true
-  if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
+  // 주소의 근무지(개인별 월 급여의 [출결 확인])가 고를 수 있는 곳이면 그것을 연다
+  const wanted = String(route.query.worksite ?? '')
+  if (sites.value.some((s) => s.value === wanted)) worksiteId.value = wanted
+  else if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
 })
 </script>
 

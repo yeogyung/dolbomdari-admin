@@ -1,5 +1,6 @@
 // HR 사람별 급여 유틸 — 급여 상태 문구·색, 기본급 미리 계산, 지급·공제 항목 입력 검사, 확정 조건과 서버에 보낼 기대값
 import type { HrPayItem, HrPayState, HrPersonMonth } from '~/types/hr'
+import { minutesText, won } from './hr'
 
 export const PAY_STATE_LABELS: Record<HrPersonMonth['state'], string> = {
   multi_worksite: '여러 현장 · 기관 별도 정산',
@@ -24,9 +25,55 @@ export function basePay(minutes: number, hourlyRate: number): number {
   return Math.round((minutes * hourlyRate) / 60)
 }
 
+/**
+ * 「60시간 × 12,000원 = 720,000원」. 정시간이 아니면 「56시간 50분 × …」로 쓴다 — 소수 시간(56.83시간)은 곱해 봐도
+ * 기본급과 맞지 않는다. 금액은 서버가 계산한 기본급을 그대로 받는다(화면이 따로 계산한 값을 보이지 않는다)
+ */
+export function basePayLine(minutes: number, rateWon: number, baseWon: number): string {
+  return `${minutesText(minutes)} × ${won(rateWon)} = ${won(baseWon)}`
+}
+
+/**
+ * 목록·상세의 지급 예상액. 확정할 수 있는 상태(확인 중·확정 후 변경)만 계산 값을, 확정이면 확정액을 보인다.
+ * 나머지는 「확인 전」이다 — 출결·항목이 확인되지 않은 금액을 0원이나 확정 금액처럼 보이지 않는다
+ */
+export function expectedPayText(p: HrPersonMonth): string {
+  if (p.state === 'ready' || p.state === 'changed_after_confirm') return won(p.netWon)
+  if (p.state === 'confirmed') return won(p.confirmation?.netWon)
+  return '확인 전'
+}
+
+/**
+ * 확정본이 있는데 상태가 확정·확정 후 변경이 아니다(출결 보완 필요·시급 미설정 등). 시니어는 그 확정본을 계속 본다 —
+ * 상태 문구에 가려 교체가 필요하다는 것을 놓치지 않게 「확정본 있음」을 붙인다
+ */
+export function hasEarlierConfirmation(p: HrPersonMonth): boolean {
+  return p.confirmation !== null && p.state !== 'confirmed' && p.state !== 'changed_after_confirm'
+}
+
 export const ITEM_LABEL_MAX = 100
 export const ITEM_REASON_MAX = 500
 export const ITEM_AMOUNT_MAX = 2_147_483_647
+export const CORRECTION_REASON_MAX = 1000
+
+/** 지급·공제 금액 입력(숫자 칸은 number 로 올 수 있다) → 1~2,147,483,647 정수. 비었거나 소수·0 이하·범위 밖이면 null */
+export function parseAmountWon(v: unknown): number | null {
+  const raw = String(v ?? '').trim()
+  if (raw === '') return null
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 1 && n <= ITEM_AMOUNT_MAX ? n : null
+}
+
+/** 명세서 버킷이 받는 파일 — PDF, 5MB 까지(`dbo-hr-statements`) */
+export const STATEMENT_MAX_BYTES = 5 * 1024 * 1024
+
+/** 명세서로 고른 파일 검사. 보내기 전에 거른다. 문제가 없으면 null */
+export function statementFileError(file: { type: string; size: number }): string | null {
+  if (file.type !== 'application/pdf') return 'PDF 파일만 올릴 수 있습니다.'
+  if (file.size === 0) return '빈 파일입니다. 기관이 확인한 PDF를 다시 골라 주세요.'
+  if (file.size > STATEMENT_MAX_BYTES) return '명세서 파일은 5MB까지입니다.'
+  return null
+}
 
 export type ItemForm = { kind: HrPayItem['kind'] | null; label: string; amountWon: number | null; reason: string }
 

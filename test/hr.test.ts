@@ -31,10 +31,15 @@ import {
 import {
   PAY_STATE_LABELS,
   basePay,
+  basePayLine,
   canConfirm,
   confirmExpected,
   confirmKey,
+  expectedPayText,
+  hasEarlierConfirmation,
   itemFormError,
+  parseAmountWon,
+  statementFileError,
 } from '../app/utils/hrPay'
 import { NotSentError } from '../app/utils/managerKnowledge'
 
@@ -344,5 +349,63 @@ describe('parseRateWon', () => {
     expect(parseRateWon(12000.5)).toBeNull()
     expect(parseRateWon('0')).toBeNull()
     expect(parseRateWon(10_000_001)).toBeNull()
+  })
+})
+
+describe('parseAmountWon', () => {
+  it('숫자·문자열 입력은 정수로, 비었거나 소수·0 이하·범위 밖은 null 로 돌려준다', () => {
+    expect(parseAmountWon(30000)).toBe(30000)
+    expect(parseAmountWon(' 5000 ')).toBe(5000)
+    expect(parseAmountWon(1)).toBe(1)
+    expect(parseAmountWon('2147483647')).toBe(2_147_483_647)
+    expect(parseAmountWon(2_147_483_648)).toBeNull()
+    expect(parseAmountWon('')).toBeNull()
+    expect(parseAmountWon(null)).toBeNull()
+    expect(parseAmountWon(undefined)).toBeNull()
+    expect(parseAmountWon(0)).toBeNull()
+    expect(parseAmountWon(-100)).toBeNull()
+    expect(parseAmountWon(100.5)).toBeNull()
+    expect(parseAmountWon('12,000')).toBeNull()
+  })
+})
+
+describe('급여 목록·상세 표기', () => {
+  const confirmation = { id: 'c1', revision: 1, netWon: 745000, payDate: '2026-12-05', confirmedAt: '2026-12-04T00:00:00Z' }
+
+  it('지급 예상액 — 확인 중·확정 후 변경만 계산 값, 확정은 확정액, 나머지는 「확인 전」', () => {
+    expect(expectedPayText(month())).toBe('730,000원')
+    expect(expectedPayText(month({ state: 'changed_after_confirm', confirmation }))).toBe('730,000원')
+    expect(expectedPayText(month({ state: 'confirmed', confirmation, netWon: 999 }))).toBe('745,000원')
+    // 항목 확인 전에는 서버가 실수령액을 계산해 줘도 확정 금액처럼 보이지 않는다
+    expect(expectedPayText(month({ state: 'items_needed', items: [], additionWon: 0, netWon: 720000 }))).toBe('확인 전')
+    expect(expectedPayText(month({ state: 'attendance_needed', recognizedMinutes: null, netWon: null }))).toBe('확인 전')
+    expect(expectedPayText(month({ state: 'rate_missing', rate: null, netWon: null }))).toBe('확인 전')
+    expect(expectedPayText(month({ state: 'multi_worksite', netWon: null }))).toBe('확인 전')
+  })
+
+  it('「확정본 있음」 — 확정본이 있는데 상태가 확정·확정 후 변경이 아닐 때만', () => {
+    expect(hasEarlierConfirmation(month({ state: 'attendance_needed', confirmation }))).toBe(true)
+    expect(hasEarlierConfirmation(month({ state: 'items_needed', confirmation }))).toBe(true)
+    expect(hasEarlierConfirmation(month({ state: 'rate_missing', confirmation }))).toBe(true)
+    expect(hasEarlierConfirmation(month({ state: 'multi_worksite', confirmation }))).toBe(true)
+    expect(hasEarlierConfirmation(month({ state: 'confirmed', confirmation }))).toBe(false)
+    expect(hasEarlierConfirmation(month({ state: 'changed_after_confirm', confirmation }))).toBe(false)
+    expect(hasEarlierConfirmation(month())).toBe(false)
+  })
+
+  it('기본급 식 — 시간 × 시급 = 서버 기본급', () => {
+    expect(basePayLine(3600, 12000, 720000)).toBe('60시간 × 12,000원 = 720,000원')
+    expect(basePayLine(3410, 12000, 682000)).toBe('56시간 50분 × 12,000원 = 682,000원')
+    expect(basePayLine(170, 12000, 34000)).toBe('2시간 50분 × 12,000원 = 34,000원')
+    expect(basePayLine(0, 12000, 0)).toBe('0분 × 12,000원 = 0원')
+  })
+
+  it('명세서 파일 — PDF 이고 5MB 이하만', () => {
+    expect(statementFileError({ type: 'application/pdf', size: 1000 })).toBeNull()
+    expect(statementFileError({ type: 'application/pdf', size: 5 * 1024 * 1024 })).toBeNull()
+    expect(statementFileError({ type: 'application/pdf', size: 5 * 1024 * 1024 + 1 })).toContain('5MB')
+    expect(statementFileError({ type: 'image/png', size: 1000 })).toContain('PDF')
+    expect(statementFileError({ type: '', size: 1000 })).toContain('PDF')
+    expect(statementFileError({ type: 'application/pdf', size: 0 })).toContain('빈 파일')
   })
 })

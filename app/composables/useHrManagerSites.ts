@@ -1,0 +1,37 @@
+// 급여 관리자 기관의 HR 현장 고르기 — 기관마다 `rates` 를 한 번 읽어 모은다(개인별 월 급여 목록·개인 급여 상세)
+import { ref } from 'vue'
+import type { Choice } from '~/utils/hr'
+
+/**
+ * 켜진 HR 근무지는 달과 상관없다 — `rates` 는 달이 필요해 이번 달로 읽는다. 기관이 둘 이상이면 이름에 기관을 붙인다.
+ * 한 기관이 실패해도 나머지는 보이고 `error` 에 까닭을 둔다(화면이 [다시 읽기]를 단다)
+ */
+export function useHrManagerSites() {
+  const api = useHrApi()
+  const hrAccess = useHrAccess()
+  const sites = ref<Choice[]>([])
+  const error = ref('')
+
+  async function load() {
+    error.value = ''
+    const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
+    const found: Choice[] = []
+    const seen = new Set<string>()
+    await Promise.all(
+      institutions.map(async (inst) => {
+        try {
+          for (const w of await api.rates(inst.value, payrollMonth(todaySeoul()))) {
+            if (seen.has(w.worksiteId)) continue
+            seen.add(w.worksiteId)
+            found.push({ value: w.worksiteId, label: institutions.length > 1 ? `${w.worksiteName} · ${inst.label}` : w.worksiteName })
+          }
+        } catch (e) {
+          error.value = hrFail('payroll.sites', e, '급여 관리 기관의 현장을 불러오지 못했습니다.')
+        }
+      }),
+    )
+    sites.value = found.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
+  }
+
+  return { sites, error, load }
+}
