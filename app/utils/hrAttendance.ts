@@ -92,7 +92,9 @@ function seoulClock(iso: string | null | undefined): string {
 
 /**
  * 검토 기본값. 옮김·중단은 시각 없이, 이미 근무·조퇴로 보완한 날은 그 값을, 아니면 본인 QR 시각을 채운다.
- * 휴게는 0 으로 둔다 — QR 은 휴게를 모른다. 본인 기록이 없으면 결근이다. 사유·근거는 늘 비워 둔다(새로 적는다)
+ * 휴게는 0 으로 둔다 — QR 은 휴게를 모른다. 본인 출근 시각이 없으면 결과를 고르지 않는다. 확인 안 된 근무를 결근으로
+ * 미리 골라 그대로 저장되지 않게 하려는 것이다. 이때 시각은 있는 것(본인 퇴근, 그다음 지금 출결 시각)으로 채운다.
+ * 사유·근거는 늘 비워 둔다(새로 적는다).
  */
 export function reviewDefault(day: HrDay): ReviewForm {
   const empty = { reason: '', evidenceRef: '' }
@@ -118,7 +120,13 @@ export function reviewDefault(day: HrDay): ReviewForm {
       ...empty,
     }
   }
-  return { outcome: 'absent', actualStart: '', actualEnd: '', breakMinutes: 0, ...empty }
+  return {
+    outcome: null,
+    actualStart: seoulClock(day.startedAt),
+    actualEnd: seoulClock(self?.endedAt ?? day.endedAt),
+    breakMinutes: 0,
+    ...empty,
+  }
 }
 
 /** 서버 검사(`attendance` zod·`attendance_minutes`)와 같은 입력 검사. 문제가 없으면 null */

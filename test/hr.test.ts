@@ -275,7 +275,7 @@ describe('검토 입력', () => {
     expect(reviewFormError(form({ outcome: 'absent', actualStart: '', actualEnd: '', breakMinutes: 0 }))).toBeNull()
   })
 
-  it('기본값 — 본인 기록 시각을 채우고, 옮김·중단은 시각 없이, 기록이 없으면 결근', () => {
+  it('기본값 — 본인 기록 시각을 채우고, 옮김·중단은 시각 없이, 출근 근거가 없으면 결과를 고르지 않는다', () => {
     expect(reviewDefault(day())).toMatchObject({ outcome: 'worked', actualStart: '09:00', actualEnd: '12:00', breakMinutes: 0 })
     expect(reviewDefault(day({ selfRecord: { startedAt: '2026-11-03T09:10:00+09:00', endedAt: null } }))).toMatchObject({
       outcome: 'worked',
@@ -284,7 +284,27 @@ describe('검토 입력', () => {
     })
     expect(reviewDefault(day({ hrState: 'rescheduled', selfRecord: null }))).toMatchObject({ outcome: 'rescheduled', actualStart: '' })
     expect(reviewDefault(day({ hrState: 'suspended', selfRecord: null }))).toMatchObject({ outcome: 'suspended' })
-    expect(reviewDefault(day({ hrState: 'no_record', selfRecord: null }))).toMatchObject({ outcome: 'absent', actualStart: '' })
+    // 기록이 없는 날을 결근으로 미리 고르지 않는다 — 확인 안 된 근무가 결근으로 확정되는 길을 막는다.
+    expect(
+      reviewDefault(day({ hrState: 'no_record', status: null, startedAt: null, endedAt: null, method: null, selfRecord: null, minutes: null })),
+    ).toMatchObject({ outcome: null, actualStart: '', actualEnd: '', breakMinutes: 0 })
+  })
+
+  it('기본값 — 출근 누락(퇴근만 있음)은 결과 없이 본인 퇴근 시각만 채운다', () => {
+    const endOnly = day({
+      hrState: 'start_missing',
+      startedAt: null,
+      endedAt: '2026-11-03T12:00:00+09:00',
+      minutes: null,
+      selfRecord: { startedAt: null, endedAt: '2026-11-03T12:00:00+09:00' },
+    })
+    expect(reviewDefault(endOnly)).toMatchObject({ outcome: null, actualStart: '', actualEnd: '12:00', breakMinutes: 0 })
+  })
+
+  it('기본값 — 담당이 메모 없이 넣은 기록(본인 기록 없음)은 결과 없이 지금 출결 시각을 채운다', () => {
+    const staffEntered = day({ hrState: 'no_memo', method: 'manual', minutes: null, selfRecord: null })
+    expect(reviewDefault(staffEntered)).toMatchObject({ outcome: null, actualStart: '09:00', actualEnd: '12:00', breakMinutes: 0 })
+    expect(reviewFormError({ ...reviewDefault(staffEntered), reason: '출근부 확인', evidenceRef: '11월 출근부 3쪽' })).toContain('결과')
   })
 })
 
