@@ -12,11 +12,15 @@ export function useHrManagerSites() {
   const sites = ref<Choice[]>([])
   const error = ref('')
 
+  /** 읽기 순번 — [다시 읽기]를 거듭 눌러 겹쳐도 마지막 읽기만 반영한다 */
+  let sequence = 0
   async function load() {
-    error.value = ''
+    const current = ++sequence
     const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
     const found: Choice[] = []
     const seen = new Set<string>()
+    let failed = 0
+    let message = ''
     await Promise.all(
       institutions.map(async (inst) => {
         try {
@@ -26,11 +30,15 @@ export function useHrManagerSites() {
             found.push({ value: w.worksiteId, label: institutions.length > 1 ? `${w.worksiteName} · ${inst.label}` : w.worksiteName })
           }
         } catch (e) {
-          error.value = hrFail('payroll.sites', e, '급여 관리 기관의 현장을 불러오지 못했습니다.')
+          failed++
+          message = hrFail('payroll.sites', e, '급여 관리 기관의 현장을 불러오지 못했습니다.')
         }
       }),
     )
+    if (current !== sequence) return
     sites.value = found.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
+    // 여러 기관이 실패하면 마지막 까닭 하나로 한 기관만 탓하지 않는다
+    error.value = failed > 1 ? '급여 관리 기관 여러 곳의 현장을 불러오지 못했습니다.' : message
   }
 
   return { sites, error, load }

@@ -198,6 +198,16 @@ export function monthFromQuery(months: { value: string }[], wanted: unknown, fal
   return typeof wanted === 'string' && months.some((m) => m.value === wanted) ? wanted : fallback
 }
 
+/**
+ * 열 현장 — 원하는 현장(보던 곳, 없으면 주소로 들어온 곳)이 목록에 있으면 그것. 목록 일부를 못 읽었는데(`partial`) 없으면
+ * 못 읽은 쪽에 있을 수 있어 다른 현장을 열지 않고 null 을 준다(화면이 그렇다고 알린다). 그 밖에는 첫 현장, 목록이 비면 ''
+ */
+export function pickSite(sites: { value: string }[], wanted: string, partial: boolean): string | null {
+  if (wanted && sites.some((s) => s.value === wanted)) return wanted
+  if (wanted && partial) return null
+  return sites[0]?.value ?? ''
+}
+
 // ── 권한으로 고를 것
 
 export type Choice = { label: string; value: string }

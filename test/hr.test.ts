@@ -14,6 +14,7 @@ import {
   parseRateWon,
   monthEnd,
   operatorSites,
+  pickSite,
   payrollMonth,
   scheduleActions,
   scheduleLine,
@@ -158,6 +159,18 @@ describe('권한으로 고를 근무지·기관', () => {
 
   it('급여 관리자 기관은 그 권한이 있는 곳만', () => {
     expect(institutionsWith(access, 'payroll_manager')).toEqual([{ value: 'i1', label: '가람센터' }])
+  })
+
+  it('열 현장 — 원하는 현장이 일부만 읽은 목록에 없으면 다른 현장을 열지 않는다', () => {
+    const list = [{ value: 'w1' }, { value: 'w2' }]
+    expect(pickSite(list, 'w2', true)).toBe('w2')
+    expect(pickSite(list, 'w2', false)).toBe('w2')
+    expect(pickSite(list, 'w9', true)).toBeNull()
+    expect(pickSite([], 'w9', true)).toBeNull()
+    // 목록을 다 읽었으면 없는 현장은 고를 수 없는 곳이라 첫 현장
+    expect(pickSite(list, 'w9', false)).toBe('w1')
+    expect(pickSite(list, '', true)).toBe('w1')
+    expect(pickSite([], '', false)).toBe('')
   })
 })
 

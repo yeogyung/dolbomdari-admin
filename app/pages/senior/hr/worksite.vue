@@ -29,10 +29,9 @@ const sites = computed(() => {
   const seen = new Set(own.map((s) => s.value))
   return [...own, ...managerSites.sites.value.filter((s) => !seen.has(s.value))]
 })
-/** 급여 관리자 근무지를 다시 읽는다 — 일부 기관이 실패했을 때 오류 줄의 [다시 읽기]와 [새로고침]이 쓴다 */
+/** 급여 관리자 근무지를 다시 읽는다 — 일부 기관이 실패했을 때 오류 줄의 [다시 읽기]와 [새로고침]이 쓴다. 열 곳은 아래 `watch(sites)` 가 정한다 */
 async function retrySites() {
   await managerSites.load()
-  if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
 }
 async function refresh() {
   if (siteError.value) await retrySites()
@@ -69,10 +68,32 @@ async function load() {
   }
 }
 
-watch(sites, (list) => {
-  if (!list.some((s) => s.value === worksiteId.value)) worksiteId.value = list[0]?.value ?? ''
+/** 아직 열지 못한 근무지 — 주소로 들어왔거나(개인별 월 급여의 [출결 확인]) 보던 곳이 현장 목록 일부를 못 읽어 빠졌으면 다시 읽은 뒤 연다 */
+let wantedSite = String(route.query.worksite ?? '')
+/** 그 근무지를 못 연 까닭 — 다른 곳을 조용히 열지 않고 알린다 */
+const siteMissing = ref('')
+/** 목록을 읽은 뒤 열 근무지를 정한다(`pickSite`) */
+function applySites() {
+  const wanted = worksiteId.value || wantedSite
+  const picked = pickSite(sites.value, wanted, !!siteError.value)
+  if (picked === null) {
+    siteMissing.value = worksiteId.value ? '보던 현장을 다시 불러오지 못했습니다.' : siteMissing.value || '요청한 현장을 불러오지 못했습니다.'
+    wantedSite = wanted
+    worksiteId.value = ''
+    return
+  }
+  siteMissing.value = ''
+  wantedSite = ''
+  worksiteId.value = picked
+}
+// 권한·급여 관리자 근무지를 처음 다 읽기 전(onMounted)에는 고르지 않는다 — 덜 읽은 목록으로 다른 곳을 열게 된다
+watch(sites, () => {
+  if (sitesReady.value) applySites()
 })
 watch([worksiteId, month], () => {
+  // 새로고침해도 같은 근무지·달이 열리게 주소에 둔다. 근무지를 못 열었으면 주소의 근무지를 그대로 둔다
+  router.replace({ query: { ...route.query, worksite: worksiteId.value || route.query.worksite, month: month.value } })
+  if (worksiteId.value) siteMissing.value = ''
   data.value = null
   load()
 })
@@ -84,16 +105,14 @@ onMounted(async () => {
   await hrAccess.load(true)
   await managerSites.load()
   sitesReady.value = true
-  // 주소의 근무지(개인별 월 급여의 [출결 확인])가 고를 수 있는 곳이면 그것을 연다
-  const wanted = String(route.query.worksite ?? '')
-  if (sites.value.some((s) => s.value === wanted)) worksiteId.value = wanted
-  else if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
+  applySites()
 })
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
     <div v-if="siteError" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-red-600">
+      <span v-if="siteMissing" class="font-medium">{{ siteMissing }}</span>
       <span>{{ siteError }} 목록이 일부만 보일 수 있습니다.</span>
       <AppButton size="sm" variant="outline" @click="retrySites">다시 읽기</AppButton>
     </div>

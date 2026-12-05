@@ -57,9 +57,27 @@ async function load() {
   }
 }
 
+/** 아직 열지 못한 현장 — 주소로 들어왔거나 보던 현장이 현장 목록 일부를 못 읽어 빠졌으면 다시 읽은 뒤 연다 */
+let wantedSite = String(route.query.worksite ?? '')
+/** 그 현장을 못 연 까닭 — 다른 현장을 조용히 열지 않고 알린다 */
+const siteMissing = ref('')
+/** 현장 목록을 읽은 뒤 열 현장을 정한다(`pickSite`) */
+function applySites() {
+  const wanted = worksiteId.value || wantedSite
+  const picked = pickSite(sites.value, wanted, !!managerSites.error.value)
+  if (picked === null) {
+    siteMissing.value = worksiteId.value ? '보던 현장을 다시 불러오지 못했습니다.' : siteMissing.value || '요청한 현장을 불러오지 못했습니다.'
+    wantedSite = wanted
+    worksiteId.value = ''
+    return
+  }
+  siteMissing.value = ''
+  wantedSite = ''
+  worksiteId.value = picked
+}
 async function retrySites() {
   await managerSites.load()
-  if (!sites.value.some((s) => s.value === worksiteId.value)) worksiteId.value = sites.value[0]?.value ?? ''
+  applySites()
 }
 async function refresh() {
   if (managerSites.error.value) await retrySites()
@@ -67,8 +85,9 @@ async function refresh() {
 }
 
 watch([worksiteId, month], () => {
-  // 개인 상세에서 뒤로 오면 같은 현장·달이 열리게 주소에 둔다
-  router.replace({ query: { ...route.query, worksite: worksiteId.value || undefined, month: month.value } })
+  // 개인 상세에서 뒤로 오면 같은 현장·달이 열리게 주소에 둔다. 현장을 못 열었으면 주소의 현장을 그대로 둔다(새로고침하면 다시 찾는다)
+  router.replace({ query: { ...route.query, worksite: worksiteId.value || route.query.worksite, month: month.value } })
+  if (worksiteId.value) siteMissing.value = ''
   rows.value = null
   loadError.value = ''
   load()
@@ -96,8 +115,7 @@ onMounted(async () => {
   if (institutions.value.length === 0) return
   await managerSites.load()
   sitesReady.value = true
-  const wanted = String(route.query.worksite ?? '')
-  worksiteId.value = sites.value.some((s) => s.value === wanted) ? wanted : (sites.value[0]?.value ?? '')
+  applySites()
 })
 </script>
 
@@ -115,6 +133,7 @@ onMounted(async () => {
 
     <template v-else-if="sitesReady">
       <div v-if="managerSites.error.value" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-red-600">
+        <span v-if="siteMissing" class="font-medium">{{ siteMissing }}</span>
         <span>{{ managerSites.error.value }} 현장 목록이 일부만 보일 수 있습니다.</span>
         <AppButton size="sm" variant="outline" @click="retrySites">다시 읽기</AppButton>
       </div>
