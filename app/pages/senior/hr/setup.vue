@@ -48,11 +48,11 @@ onMounted(load)
 const institutionName = (id: string) => setup.value?.institutions.find((i) => i.id === id)?.name ?? '—'
 const institutionOptions = computed(() => (setup.value?.institutions ?? []).map((i) => ({ label: i.name, value: i.id })))
 
-/** 저장 하나를 돌리고 결과를 알린 뒤 다시 읽는다 — 실패해도 다시 읽어 지금 상태를 보인다 */
-async function run(work: () => Promise<unknown>, done: string): Promise<boolean> {
+/** 저장 하나를 돌리고 결과를 알린 뒤 다시 읽는다 — 실패해도 다시 읽어 지금 상태를 보인다. 알림 문구는 결과에 따라 고를 수 있다 */
+async function run<T>(work: () => Promise<T>, done: string | ((result: T) => string)): Promise<boolean> {
   try {
-    await work()
-    toast.add({ title: done, color: 'success' })
+    const result = await work()
+    toast.add({ title: typeof done === 'function' ? done(result) : done, color: 'success' })
     return true
   } catch (e) {
     console.error('[hr] setup.save', e)
@@ -122,7 +122,7 @@ async function toggleSite(worksiteId: string, name: string | null, enabled: bool
   await run(() => api.setHrWorksiteEnabled(worksiteId, enabled), enabled ? 'HR 을 켰습니다.' : 'HR 을 껐습니다.')
 }
 async function removeSite(worksiteId: string, name: string | null) {
-  if (!confirm(`${name ?? '이 근무지'}를 HR 근무지에서 빼시겠습니까? 권한·신청·급여 기록이 있으면 뺄 수 없고, 그때는 끄기를 쓰세요.`)) return
+  if (!confirm(`「${name ?? '이 근무지'}」 근무지를 HR 근무지에서 빼시겠습니까? 권한·신청·급여 기록이 있으면 뺄 수 없고, 그때는 끄기를 쓰세요.`)) return
   await run(() => api.removeHrWorksite(worksiteId), 'HR 근무지에서 뺐습니다.')
 }
 
@@ -186,7 +186,8 @@ async function submitGrant() {
         permission: f.permission,
         worksiteId: operator ? f.worksiteId : null,
       }),
-    '권한을 줬습니다.',
+    // 서버는 같은 권한이 이미 있으면 새로 만들지 않고 그 행을 duplicate 로 돌려준다
+    (res) => (res.duplicate ? '이미 있는 권한입니다. 바뀐 것은 없습니다.' : '권한을 줬습니다.'),
   )
   if (ok) grantOpen.value = false
 }
@@ -370,7 +371,7 @@ async function revoke(id: string, label: string) {
             @update:model-value="() => (grantForm.profileId = '')"
           />
         </FormField>
-        <FormField label="사람" required hint="수요처 계정은 자기 근무지만 담당할 수 있습니다.">
+        <FormField label="사람" required :hint="grantForm.permission === 'operator' ? '수요처 계정은 자기 근무지만 담당할 수 있습니다.' : undefined">
           <SelectField
             v-model="grantForm.profileId"
             :options="grantPeople"
