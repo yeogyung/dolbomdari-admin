@@ -28,7 +28,7 @@ const loaded = ref(false)
 const loading = ref(false)
 const loadError = ref('')
 
-const rateInput = ref('')
+const rateInput = ref<string | number>('')
 const reason = ref('')
 const saving = ref(false)
 const formError = ref('')
@@ -88,9 +88,9 @@ watch(selectedId, resetForm)
 async function save() {
   const site = selected.value
   if (!site || saving.value || loading.value) return
-  const won10 = Number(rateInput.value)
+  const won10 = parseRateWon(rateInput.value)
   const text = reason.value.trim()
-  if (rateInput.value.trim() === '' || !Number.isInteger(won10) || won10 < 1 || won10 > RATE_MAX) {
+  if (won10 === null) {
     formError.value = `기본 시급은 1원 이상 ${RATE_MAX.toLocaleString('ko-KR')}원 이하의 정수로 입력해 주세요.`
     return
   }
@@ -113,7 +113,14 @@ async function save() {
   } catch (e) {
     const stale = (e as any)?.data?.error === 'hr_stale_rate'
     const message = hrFail('rates.save', e, '월 시급을 저장하지 못했습니다.')
-    if (stale) await load(true)
+    if (stale) {
+      await load(true)
+      // 다시 읽었더니 이 현장이 목록에서 사라졌으면 폼이 없어지므로 페이지 오류 줄에 알린다
+      if (!sites.value.some((s) => s.worksiteId === site.worksiteId)) {
+        loadError.value = STALE_TEXT
+        return
+      }
+    }
     formError.value = stale ? STALE_TEXT : message
   } finally {
     saving.value = false
@@ -140,7 +147,7 @@ onMounted(async () => {
     />
 
     <template v-else-if="institutionId">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2" :inert="saving" :class="saving ? 'opacity-60' : ''">
         <PillSelect v-if="institutions.length > 1" v-model="institutionId" :options="institutions" />
         <PillSelect v-model="month" :options="months" />
         <AppButton variant="outline" :loading="loading" @click="load()">새로고침</AppButton>
@@ -160,7 +167,7 @@ onMounted(async () => {
       />
 
       <div v-else-if="loaded" class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <DataTable :columns="columns" :rows="rows" :total="rows.length" :paginated="false" empty-text="현장이 없습니다.">
+        <DataTable :inert="saving" :columns="columns" :rows="rows" :total="rows.length" :paginated="false" empty-text="현장이 없습니다.">
           <template #cell-worksiteName="{ row }">
             <button
               type="button"

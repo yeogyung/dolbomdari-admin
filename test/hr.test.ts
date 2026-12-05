@@ -10,6 +10,7 @@ import {
   hrSetupUnsupported,
   institutionsWith,
   minutesText,
+  parseRateWon,
   monthEnd,
   operatorSites,
   payrollMonth,
@@ -329,5 +330,19 @@ describe('사람별 급여', () => {
     expect(itemFormError({ ...f, amountWon: 0 })).toContain('금액')
     expect(itemFormError({ ...f, amountWon: 1.5 })).toContain('금액')
     expect(itemFormError({ ...f, reason: '' })).toContain('사유')
+  })
+})
+
+describe('parseRateWon', () => {
+  it('숫자·문자열 입력은 정수로, 비었거나 소수·범위 밖은 null 로 돌려준다', () => {
+    expect(parseRateWon(12000)).toBe(12000)
+    expect(parseRateWon(' 12000 ')).toBe(12000)
+    expect(parseRateWon(1)).toBe(1)
+    expect(parseRateWon('10000000')).toBe(10_000_000)
+    expect(parseRateWon('')).toBeNull()
+    expect(parseRateWon(null)).toBeNull()
+    expect(parseRateWon(12000.5)).toBeNull()
+    expect(parseRateWon('0')).toBeNull()
+    expect(parseRateWon(10_000_001)).toBeNull()
   })
 })

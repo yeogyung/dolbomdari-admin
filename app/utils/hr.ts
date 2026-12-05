@@ -149,6 +149,14 @@ export function monthLabel(month: string): string {
   return `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 }
 
+/** 월 시급 입력(숫자 칸은 number 로 올 수 있다) → 1~10,000,000 정수. 비었거나 소수·범위 밖이면 null */
+export function parseRateWon(v: unknown): number | null {
+  const raw = String(v ?? '').trim()
+  if (raw === '') return null
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 1 && n <= 10_000_000 ? n : null
+}
+
 /** 'YYYY-MM' → 서버가 받는 달 첫날 'YYYY-MM-01' */
 export function payrollMonth(month: string): string {
   return `${month.slice(0, 7)}-01`
