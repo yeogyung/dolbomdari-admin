@@ -64,10 +64,11 @@ const draft = computed(() => latest.value?.status === 'draft')
 const columns: Column[] = [
   { key: 'name', label: '이름', strong: true },
   { key: 'attendance', label: '출결 대조' },
+  { key: 'state', label: '검토' },
+  // 오른쪽 정렬 숫자 열은 끝에 둔다 — 뒤에 왼쪽 정렬 열이 오면 칸 여백(12px)뿐이라 두 값이 붙어 보인다
   { key: 'minutes', label: '인정 시간', align: 'right' },
   { key: 'gross', label: '총액', align: 'right' },
   { key: 'net', label: '실지급', align: 'right' },
-  { key: 'state', label: '검토' },
 ]
 
 /** 제출을 막는 것(화면이 아는 것만 — 서버가 한 번 더 본다) */

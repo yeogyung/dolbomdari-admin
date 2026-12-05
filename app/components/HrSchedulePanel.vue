@@ -85,12 +85,13 @@ async function submitDecision() {
 
 /* ── 출근 중단 기록 */
 const suspensionOpen = ref(false)
-const suspension = ref({ directoryId: '', startDate: '', endDate: '', reason: '', evidenceRef: '' })
+/** 시니어를 고르지 않았으면 null — SelectField 는 null 일 때만 「시니어 고르기」를 보인다 */
+const suspension = ref({ directoryId: null as string | null, startDate: '', endDate: '', reason: '', evidenceRef: '' })
 const suspensionError = ref('')
 const saving = ref(false)
 
 function openSuspension() {
-  suspension.value = { directoryId: '', startDate: props.today, endDate: props.today, reason: '', evidenceRef: '' }
+  suspension.value = { directoryId: null, startDate: props.today, endDate: props.today, reason: '', evidenceRef: '' }
   suspensionError.value = ''
   suspensionOpen.value = true
 }
@@ -105,18 +106,19 @@ function suspensionDays(): number | null {
 async function submitSuspension() {
   if (saving.value) return
   const s = suspension.value
+  const directoryId = s.directoryId
   const days = suspensionDays()
-  if (!s.directoryId) suspensionError.value = '시니어를 고르세요.'
+  if (!directoryId) suspensionError.value = '시니어를 고르세요.'
   else if (days === null || days < 1 || days > 14) suspensionError.value = '기간은 시작일부터 14일 안이어야 합니다.'
   else if (!s.reason.trim()) suspensionError.value = '사유를 적어 주세요.'
   else if (!s.evidenceRef.trim()) suspensionError.value = '증빙(진단서·신청서 등)을 적어 주세요.'
   else suspensionError.value = ''
-  if (suspensionError.value) return
+  if (suspensionError.value || !directoryId) return
   saving.value = true
   try {
     await api.recordSuspension({
       worksiteId: props.worksiteId,
-      directoryId: s.directoryId,
+      directoryId,
       startDate: s.startDate,
       endDate: s.endDate,
       reason: s.reason.trim(),

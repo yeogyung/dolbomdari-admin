@@ -56,8 +56,9 @@ onMounted(async () => {
 const columns: Column[] = [
   { key: 'worksiteName', label: '근무지', strong: true },
   { key: 'revision', label: '차수' },
-  { key: 'rate', label: '시급', align: 'right' },
   { key: 'submitted', label: '제출' },
+  // 오른쪽 정렬 숫자 열은 끝에 둔다 — 뒤에 왼쪽 정렬 열이 오면 칸 여백(12px)뿐이라 두 값이 붙어 보인다
+  { key: 'rate', label: '시급', align: 'right' },
 ]
 type QueueRow = { id: string; worksiteName: string; batch: HrQueueItem['batch'] }
 const rows = computed<QueueRow[]>(() => queue.value.map((q) => ({ id: q.batch.id, worksiteName: q.worksiteName, batch: q.batch })))

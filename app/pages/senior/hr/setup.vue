@@ -90,7 +90,12 @@ const siteColumns: Column[] = [
 const siteRows = computed(() => setup.value?.worksites ?? [])
 
 const siteOpen = ref(false)
-const siteForm = ref({ worksiteId: '', institutionId: '', programId: '' })
+/** 고르지 않은 칸은 null — SelectField 는 null 일 때만 「… 고르기」를 보인다 */
+const siteForm = ref<{ worksiteId: string | null; institutionId: string | null; programId: string | null }>({
+  worksiteId: null,
+  institutionId: null,
+  programId: null,
+})
 const addable = computed(() => addableWorksites(worksites.value, setup.value?.worksites ?? []))
 const siteProgramChoices = computed(() =>
   programChoicesFor(
@@ -99,22 +104,22 @@ const siteProgramChoices = computed(() =>
   ).map((p) => ({ label: p.name, value: p.id })),
 )
 function openSite() {
-  siteForm.value = { worksiteId: '', institutionId: setup.value?.institutions[0]?.id ?? '', programId: '' }
+  siteForm.value = { worksiteId: null, institutionId: setup.value?.institutions[0]?.id ?? null, programId: null }
   siteOpen.value = true
 }
-function pickSiteWorksite(id: string) {
+function pickSiteWorksite(id: string | null) {
   siteForm.value.worksiteId = id
   // 근무지에 사업이 적혀 있으면 그것뿐이다 — 미리 골라 둔다
-  const only = siteProgramChoices.value.length === 1 ? siteProgramChoices.value[0]!.value : ''
+  const only = siteProgramChoices.value.length === 1 ? siteProgramChoices.value[0]!.value : null
   siteForm.value.programId = only
 }
 async function submitSite() {
-  const f = siteForm.value
-  if (!f.worksiteId || !f.institutionId || !f.programId) {
+  const { worksiteId, institutionId, programId } = siteForm.value
+  if (!worksiteId || !institutionId || !programId) {
     toast.add({ title: '근무지·기관·사업을 모두 고르세요.', color: 'warning' })
     return
   }
-  if (await run(() => api.addHrWorksite({ ...f }), 'HR 근무지로 넣었습니다.')) siteOpen.value = false
+  if (await run(() => api.addHrWorksite({ worksiteId, institutionId, programId }), 'HR 근무지로 넣었습니다.')) siteOpen.value = false
 }
 async function toggleSite(worksiteId: string, name: string | null, enabled: boolean) {
   const label = name ?? '이 근무지'
@@ -140,11 +145,11 @@ const accessRows = computed(() => {
 })
 
 const grantOpen = ref(false)
-const grantForm = ref<{ institutionId: string; permission: HrPermission; worksiteId: string; profileId: string }>({
-  institutionId: '',
+const grantForm = ref<{ institutionId: string | null; permission: HrPermission; worksiteId: string | null; profileId: string | null }>({
+  institutionId: null,
   permission: 'operator',
-  worksiteId: '',
-  profileId: '',
+  worksiteId: null,
+  profileId: null,
 })
 const grantSites = computed(() =>
   (setup.value?.worksites ?? [])
@@ -164,27 +169,27 @@ const permissionOptions = (Object.keys(HR_PERMISSION_LABELS) as HrPermission[]).
 }))
 function openGrant() {
   grantForm.value = {
-    institutionId: accessFilter.value || setup.value?.institutions[0]?.id || '',
+    institutionId: accessFilter.value || setup.value?.institutions[0]?.id || null,
     permission: 'operator',
-    worksiteId: '',
-    profileId: '',
+    worksiteId: null,
+    profileId: null,
   }
   grantOpen.value = true
 }
 async function submitGrant() {
-  const f = grantForm.value
-  const operator = f.permission === 'operator'
-  if (!f.institutionId || !f.profileId || (operator && !f.worksiteId)) {
+  const { institutionId, permission, worksiteId, profileId } = grantForm.value
+  const operator = permission === 'operator'
+  if (!institutionId || !profileId || (operator && !worksiteId)) {
     toast.add({ title: operator ? '기관·근무지·사람을 모두 고르세요.' : '기관과 사람을 고르세요.', color: 'warning' })
     return
   }
   const ok = await run(
     () =>
       api.grantHrAccess({
-        profileId: f.profileId,
-        institutionId: f.institutionId,
-        permission: f.permission,
-        worksiteId: operator ? f.worksiteId : null,
+        profileId,
+        institutionId,
+        permission,
+        worksiteId: operator ? worksiteId : null,
       }),
     // 서버는 같은 권한이 이미 있으면 새로 만들지 않고 그 행을 duplicate 로 돌려준다
     (res) => (res.duplicate ? '이미 있는 권한입니다. 바뀐 것은 없습니다.' : '권한을 줬습니다.'),
@@ -320,7 +325,7 @@ async function revoke(id: string, label: string) {
             :model-value="siteForm.worksiteId"
             :options="addable.map((w) => ({ label: w.name, value: w.id }))"
             placeholder="근무지 고르기"
-            @update:model-value="(v) => pickSiteWorksite(String(v ?? ''))"
+            @update:model-value="(v) => pickSiteWorksite(v == null ? null : String(v))"
           />
         </FormField>
         <FormField label="기관" required>
@@ -345,8 +350,8 @@ async function revoke(id: string, label: string) {
             placeholder="기관 고르기"
             @update:model-value="
               () => {
-                grantForm.worksiteId = ''
-                grantForm.profileId = ''
+                grantForm.worksiteId = null
+                grantForm.profileId = null
               }
             "
           />
@@ -357,8 +362,8 @@ async function revoke(id: string, label: string) {
             :options="permissionOptions"
             @update:model-value="
               () => {
-                grantForm.worksiteId = ''
-                grantForm.profileId = ''
+                grantForm.worksiteId = null
+                grantForm.profileId = null
               }
             "
           />
@@ -368,7 +373,7 @@ async function revoke(id: string, label: string) {
             v-model="grantForm.worksiteId"
             :options="grantSites"
             placeholder="HR 근무지 고르기"
-            @update:model-value="() => (grantForm.profileId = '')"
+            @update:model-value="() => (grantForm.profileId = null)"
           />
         </FormField>
         <FormField label="사람" required :hint="grantForm.permission === 'operator' ? '수요처 계정은 자기 근무지만 담당할 수 있습니다.' : undefined">

@@ -247,6 +247,7 @@ async function runBulk() {
       <template #cell-qr="{ row }">
         <span class="tabular-nums">{{ qrLine(row as Row) }}</span>
         <span v-if="row.state === 'rescheduled'" class="block text-xs text-muted">근무일 변경으로 옮겨진 날</span>
+        <span v-else-if="suspensionOn(data.schedule, row.directoryId, row.workDate)" class="block text-xs text-muted">승인된 출근 중단 기간</span>
       </template>
       <template #cell-review="{ row }">
         <StatusBadge :tone="reviewStateTone(row.review)">{{ REVIEW_STATE_LABELS[row.review as ReviewState] }}</StatusBadge>
