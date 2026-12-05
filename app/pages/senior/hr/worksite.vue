@@ -1,4 +1,4 @@
-<!-- HR 근무지 — 담당(operator)이 근무지 한 달의 근무일 변경·출결 확인을 한 화면에서 처리한다 (/dbo/hr query:worksite_month) -->
+<!-- HR 근무지 — 담당(operator)·급여 관리자가 근무지 한 달의 근무일 변경·출결 확인을 한 화면에서 처리한다 (/dbo/hr query:worksite_month) -->
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import type { HrWorksiteMonth } from '~/types/hr'
@@ -8,7 +8,7 @@ useAdminHeader().setHeader('HR 근무지')
 type Tab = 'schedule' | 'attendance'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'schedule', label: '근무일 변경' },
-  { key: 'attendance', label: '출결 대조' },
+  { key: 'attendance', label: '출결 확인' },
 ]
 
 const api = useHrApi()
@@ -20,7 +20,36 @@ const today = todaySeoul()
 const months = hrMonths(today)
 /** 처음 달은 이번 달 — 목록 첫째는 다음 달(미리 낸 신청용)이다 */
 const month = ref(months[1]!.value)
-const sites = computed(() => operatorSites(hrAccess.access.value ?? []))
+/** 급여 관리자 기관의 HR 근무지 — `rates` 응답에서 기관마다 한 번 읽는다 */
+const managerSites = ref<{ label: string; value: string }[]>([])
+const sites = computed(() => {
+  const own = operatorSites(hrAccess.access.value ?? [])
+  const seen = new Set(own.map((s) => s.value))
+  return [...own, ...managerSites.value.filter((s) => !seen.has(s.value))]
+})
+async function loadManagerSites() {
+  const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
+  const several = (hrAccess.access.value ?? []).reduce((set, a) => set.add(a.institutionId), new Set<string>()).size > 1
+  const found: { label: string; value: string }[] = []
+  const seen = new Set<string>()
+  await Promise.all(
+    institutions.map(async (inst) => {
+      try {
+        for (const w of await api.rates(inst.value, payrollMonth(currentMonth))) {
+          if (seen.has(w.worksiteId)) continue
+          seen.add(w.worksiteId)
+          found.push({ value: w.worksiteId, label: several ? `${w.worksiteName} · ${inst.label}` : w.worksiteName })
+        }
+      } catch (e) {
+        siteError.value = hrFail('worksite.sites', e, '급여 관리 기관의 근무지를 불러오지 못했습니다.')
+      }
+    }),
+  )
+  managerSites.value = found.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
+}
+const siteError = ref('')
+const sitesReady = ref(false)
+const currentMonth = today.slice(0, 7)
 const worksiteId = ref('')
 const tab = ref<Tab>(TABS.some((t) => t.key === route.query.tab) ? (route.query.tab as Tab) : 'schedule')
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t } }))
@@ -64,6 +93,8 @@ const pendingCount = computed(() => data.value?.schedule.filter((r) => r.status 
 
 onMounted(async () => {
   await hrAccess.load(true)
+  await loadManagerSites()
+  sitesReady.value = true
   if (!worksiteId.value) worksiteId.value = sites.value[0]?.value ?? ''
 })
 </script>
@@ -71,7 +102,7 @@ onMounted(async () => {
 <template>
   <div class="flex flex-col gap-6">
     <EmptyState
-      v-if="hrAccess.access.value && sites.length === 0"
+      v-if="hrAccess.access.value && sitesReady && sites.length === 0"
       icon="i-lucide-briefcase"
       title="맡은 HR 근무지가 없습니다."
       description="HR 담당 권한은 운영관리자가 「HR 설정」에서 줍니다."
@@ -80,7 +111,7 @@ onMounted(async () => {
       HR 권한을 확인하지 못했습니다. 잠시 뒤 새로고침해 주세요.
     </p>
 
-    <template v-else>
+    <template v-else-if="sitesReady">
       <div class="flex flex-wrap items-center gap-2">
         <PillSelect v-model="worksiteId" :options="sites" />
         <PillSelect v-model="month" :options="months" />
@@ -110,12 +141,13 @@ onMounted(async () => {
         </button>
       </div>
 
+      <p v-if="siteError" role="alert" class="text-sm text-red-600">{{ siteError }}</p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
       <div v-if="loading && !data" class="flex justify-center py-16"><AppSpinner /></div>
 
       <template v-if="data">
         <HrSchedulePanel v-if="tab === 'schedule'" :data="data" :worksite-id="worksiteId" :today="today" @changed="load" />
-        <HrAttendancePanel v-else :data="data" :today="today" @changed="load" />
+        <HrAttendancePanel v-else :data="data" :worksite-id="worksiteId" :month="month" @changed="load" />
       </template>
     </template>
   </div>

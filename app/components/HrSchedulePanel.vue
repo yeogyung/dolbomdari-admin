@@ -141,7 +141,7 @@ const ACTION_LABEL: Record<Action, string> = { approve: '승인', return: '보�
   <div class="flex flex-col gap-4">
     <p class="text-sm text-muted">
       시니어가 앱에서 낸 휴가 신청(쉬는 날 → 대신 활동할 날)과 담당이 기록한 출근 중단입니다. 승인하면 원래 날 근무는 「옮김」이 되고 대신 날 근무가
-      생깁니다. 이 달에 기다리는 신청이 남아 있으면 급여를 제출할 수 없습니다.
+      생깁니다. 기다리는 신청이 남아 있으면 그 달 급여를 확정할 수 없으니 먼저 처리해 주세요.
     </p>
 
     <DataTable :columns="columns" :rows="rows" :total="rows.length" :paginated="false" empty-text="이 달 신청·기록이 없습니다.">
