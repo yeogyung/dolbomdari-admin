@@ -43,7 +43,17 @@ const uploaded = ref<{ path: string; fileName: string; fileSize: number } | null
 const hasConfirmation = computed(() => !!props.person.confirmation)
 const buttonLabel = computed(() => (hasConfirmation.value ? '확정본 교체' : '확정·명세서 게시'))
 const blocked = computed(() => canConfirm(props.person, form.value))
-const showForm = computed(() => !props.locked && props.person.state !== 'confirmed')
+/**
+ * 확정(바뀐 것 없음)에서 [명세서 교체]를 펼쳤는가. 잘못 붙인 명세서를 사유와 함께 새 PDF 로 바꿀 때만 연다(기획서 19쪽).
+ * 접으면 폼이 내려가 아래 watch 가 폼을 비운다.
+ */
+const replacing = ref(false)
+const showForm = computed(() => !props.locked && (props.person.state !== 'confirmed' || replacing.value))
+
+// 확정 상태를 벗어나거나 확정본이 바뀌면(교체 저장·다른 창의 교체) [명세서 교체]를 접는다.
+watch([() => props.person.state, () => props.person.confirmation?.id ?? null], ([state, id], [, oldId]) => {
+  if (state !== 'confirmed' || id !== oldId) replacing.value = false
+})
 
 /** 고른 PDF·올려 둔 경로·파일 칸을 버린다. 같은 이름의 파일을 다시 골라도 change 가 안 나므로 칸 값도 비운다 */
 function clearStatement() {
@@ -99,7 +109,7 @@ function resetForm() {
   clearStatement()
 }
 
-// 폼이 내려가거나(확정·여러 현장) 확정본이 바뀌면 고른 파일·올려 둔 경로·체크·지급일·사유·입력 오류를 모두 버린다.
+// 폼이 내려가거나(확정·여러 현장·[명세서 교체] 접기) 확정본이 바뀌면 고른 파일·올려 둔 경로·체크·지급일·사유·입력 오류를 모두 버린다.
 // 폼은 v-if 라 다시 보일 때 파일 칸이 빈 칸으로 새로 생기는데, 남은 `form.file`·`uploaded` 로 [확정본 교체]가 켜져
 // 예전 금액에 맞춰 고른 PDF 나 이미 확정에 쓴 경로가 나가지 않게 한다
 watch([showForm, () => props.person.confirmation?.id ?? null], ([shown, id], [, oldId]) => {
@@ -170,6 +180,7 @@ async function submit() {
       color: 'success',
     })
     resetForm()
+    replacing.value = false
     emit('changed')
   } catch (e) {
     if (e instanceof StatementStorageError) {
@@ -289,9 +300,14 @@ const dotted = (date: string) => date.replaceAll('-', '.')
     </ul>
 
     <p v-if="locked" class="text-sm text-muted">여러 현장 · 기관 별도 정산 — 이 분의 이 달 급여는 시스템에서 확정하지 않습니다.</p>
-    <p v-else-if="person.state === 'confirmed'" class="text-sm text-up">
-      확정했습니다. 근무·시급·항목이 바뀌면 [확정본 교체]가 열립니다.
-    </p>
+    <div v-else-if="person.state === 'confirmed'" class="flex flex-col items-start gap-2">
+      <p class="text-sm text-up">
+        확정했습니다. 근무·시급·항목이 바뀌면 [확정본 교체]가 열립니다. 바뀐 것 없이 명세서를 잘못 붙였으면 [명세서 교체]에서 교체 사유를 적고 새 PDF로 바꿀 수 있습니다.
+      </p>
+      <AppButton size="sm" variant="outline" color="neutral" :aria-expanded="replacing" :disabled="busy" @click="replacing = !replacing">
+        {{ replacing ? '명세서 교체 접기' : '명세서 교체' }}
+      </AppButton>
+    </div>
     <p v-if="notice" role="alert" class="text-sm text-red-600">{{ notice }}</p>
 
     <form v-if="showForm" class="flex flex-col gap-3" :inert="busy" @submit.prevent="submit">

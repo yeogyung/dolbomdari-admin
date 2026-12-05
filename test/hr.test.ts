@@ -325,14 +325,13 @@ describe('사람별 급여', () => {
     expect(canConfirm(month({ state: 'rate_missing', rate: null }), ok)).toContain('시급')
     expect(canConfirm(month({ state: 'multi_worksite' }), ok)).toContain('여러 현장')
     expect(canConfirm(month({ state: 'items_needed', items: [] }), ok)).toContain('항목')
-    expect(canConfirm(month({ state: 'confirmed' }), ok)).toContain('이미')
     expect(canConfirm(month(), { ...ok, file: null })).toContain('PDF')
     expect(canConfirm(month(), { ...ok, payDate: '' })).toContain('지급일')
     expect(canConfirm(month(), { ...ok, checked: false })).toContain('확인')
     expect(canConfirm(month(), ok)).toBeNull()
   })
 
-  it('모르는 상태는 막는다 — 확인 중·확정 후 변경만 확정할 수 있다', () => {
+  it('모르는 상태는 막는다 — 확인 중·확정 후 변경·확정(명세서 교체)만 확정할 수 있다', () => {
     const confirmation = { id: 'c1', revision: 1, netWon: 700000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
     expect(canConfirm(month({ state: 'archived' as HrPersonMonth['state'] }), ok)).toContain('확정할 수 없')
     expect(canConfirm(month({ state: 'ready' }), ok)).toBeNull()
@@ -344,6 +343,18 @@ describe('사람별 급여', () => {
     expect(canConfirm(month({ state: 'changed_after_confirm', confirmation }), ok)).toContain('사유')
     expect(canConfirm(month({ state: 'changed_after_confirm', confirmation }), { ...ok, reason: '  ' })).toContain('사유')
     expect(canConfirm(month({ state: 'changed_after_confirm', confirmation }), { ...ok, reason: '시급 정정' })).toBeNull()
+  })
+
+  it('확정(바뀐 것 없음)도 교체 사유가 있으면 명세서를 교체할 수 있다', () => {
+    const confirmation = { id: 'c1', revision: 1, netWon: 730000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), ok)).toContain('사유')
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), { ...ok, reason: '  ' })).toContain('사유')
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), { ...ok, reason: '다른 분 명세서를 잘못 붙임' })).toBeNull()
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), { ...ok, reason: '잘못 붙임', file: null })).toContain('PDF')
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), { ...ok, reason: '잘못 붙임', payDate: '' })).toContain('지급일')
+    expect(canConfirm(month({ state: 'confirmed', confirmation }), { ...ok, reason: '잘못 붙임', checked: false })).toContain('확인')
+    // 확정본이 안 실린 확정 상태(서버가 내지 않는 값)도 사유 없이는 보내지 않는다
+    expect(canConfirm(month({ state: 'confirmed' }), ok)).toContain('사유')
   })
 
   it('서버에 보낼 기대값 — 항목 id 는 정렬한다', () => {

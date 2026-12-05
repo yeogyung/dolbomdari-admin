@@ -126,7 +126,8 @@ export type ConfirmForm = { payDate: string; file: File | null; checked: boolean
 
 /**
  * 확정·명세서 게시를 막는 이유. 통과하면 null.
- * 확정본이 이미 있으면(확정 후 변경 포함) 교체 사유가 필요하다 — 서버는 `hr_missing_correction_reason` 으로 막는다
+ * 확정본이 이미 있으면(확정 후 변경, 바뀐 것 없는 확정의 명세서 교체) 교체 사유가 필요하다 — 서버는 확정 후 변경이면
+ * `hr_missing_correction_reason`, 확정이면 `hr_already_confirmed` 로 막는다.
  */
 export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
   switch (p.state) {
@@ -138,14 +139,15 @@ export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
       return '확인이 필요한 출결이 남아 있습니다. 출결 확인을 먼저 마쳐 주세요.'
     case 'items_needed':
       return '지급·공제 항목을 넣거나 「추가 지급·공제 없음」을 확인해 주세요.'
-    case 'confirmed':
-      return '이미 확정했고 바뀐 것이 없습니다.'
   }
-  // 확정할 수 있는 상태만 통과시킨다. 서버가 나중에 새 상태를 내도 그 상태로는 확정하지 않는다
-  if (p.state !== 'ready' && p.state !== 'changed_after_confirm') return '지금 상태에서는 확정할 수 없습니다. 새로고침해 상태를 확인해 주세요.'
+  // 확정할 수 있는 상태만 통과시킨다. 확정(바뀐 것 없음)은 사유를 적고 명세서만 교체할 수 있다(기획서 19쪽).
+  // 서버가 나중에 새 상태를 내도 그 상태로는 확정하지 않는다.
+  if (p.state !== 'ready' && p.state !== 'changed_after_confirm' && p.state !== 'confirmed') {
+    return '지금 상태에서는 확정할 수 없습니다. 새로고침해 상태를 확인해 주세요.'
+  }
   if (!f.payDate) return '지급일을 골라 주세요.'
   if (!f.file) return '기관이 확인한 개인 명세서 PDF를 골라 주세요.'
-  if (p.confirmation && !f.reason.trim()) return '확정본을 교체하는 사유를 적어 주세요.'
+  if ((p.confirmation || p.state === 'confirmed') && !f.reason.trim()) return '확정본을 교체하는 사유를 적어 주세요.'
   if (!f.checked) return '근무·금액·개인 명세서 확인 완료에 체크해 주세요.'
   return null
 }
