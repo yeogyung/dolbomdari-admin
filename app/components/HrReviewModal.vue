@@ -108,7 +108,8 @@ async function submit() {
         <FormField label="결과" required>
           <SelectField v-model="form.outcome" :options="outcomeOptions" placeholder="결과 고르기" />
         </FormField>
-        <div v-if="timed" class="grid grid-cols-3 gap-3">
+        <!-- 창 오른쪽 절반 안이라 세 칸이면 「오전 08:58」이 잘린다. 시작·종료 한 줄, 휴게는 아랫줄 -->
+        <div v-if="timed" class="grid grid-cols-2 gap-3">
           <FormField label="실제 시작" required><DateField v-model="form.actualStart" type="time" /></FormField>
           <FormField label="실제 종료" required><DateField v-model="form.actualEnd" type="time" /></FormField>
           <FormField label="휴게(분)" required><TextField v-model="form.breakMinutes" type="number" /></FormField>
