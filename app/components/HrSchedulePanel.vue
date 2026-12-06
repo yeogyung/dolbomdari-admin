@@ -233,7 +233,7 @@ const ACTION_LABEL: Record<Action, string> = { approve: '승인', return: '보�
     <AppModal v-model:open="suspensionOpen" title="출근 중단 기록" width="max-w-lg" :before-close="() => !saving">
       <div class="space-y-4">
         <p class="text-sm text-body">
-          입원·요양처럼 증빙이 있는 쉼을 기록합니다. 기록하면 바로 승인으로 남고, 그 기간 근무는 출결 대조에서 「출근 중단」으로 대조합니다. 한 번에 14일까지입니다.
+          입원·요양처럼 증빙이 있는 쉼을 기록합니다. 기록하면 바로 승인으로 남고, 그 기간 근무는 출결 확인에서 [검토]로 「출근 중단」을 고릅니다. 한 번에 14일까지입니다.
         </p>
         <p v-if="suspensionError" role="alert" class="text-sm text-red-600">{{ suspensionError }}</p>
         <FormField label="시니어" required>

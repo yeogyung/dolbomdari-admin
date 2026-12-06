@@ -91,8 +91,14 @@ describe('오류 문구', () => {
       'hr_invalid_item', 'hr_item_conflict', 'hr_items_exist', 'hr_not_ready', 'hr_already_confirmed',
       'hr_invalid_statement', 'hr_statement_missing', 'hr_missing_correction_reason', 'hr_invalid_amount',
       'hr_invalid_pay_date', 'hr_record_immutable', 'hr_invalid_schedule_request', 'storage_unavailable',
+      'hr_active_suspension', 'hr_replacement_date_unavailable', 'inactive',
     ]
     for (const code of codes) expect(HR_ERROR_TEXT[code]?.endsWith('.'), code).toBe(true)
+  })
+
+  it('종료 계정의 403 inactive 는 권한 없음이 아니라 이용 종료로 알린다', () => {
+    expect(hrErrorMessage({ status: 403, data: { error: 'inactive' } })).toBe(HR_ERROR_TEXT.inactive)
+    expect(hrErrorMessage({ status: 409, data: { error: 'hr_active_suspension' } })).toBe(HR_ERROR_TEXT.hr_active_suspension)
   })
 
   it('옛 차수·지급 코드는 없다', () => {

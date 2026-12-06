@@ -10,16 +10,18 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_invalid_action: '서버가 모르는 처리입니다. 서버 배포 상태를 확인해 주세요.',
   hr_invalid_schedule_transition: '이미 처리된 신청입니다. 새로고침해 주세요.',
   hr_replacement_date_unavailable:
-    '대신 활동할 날에 이미 근무가 있거나 배정 요일·기간과 겹쳐 승인할 수 없습니다. 보완 안내로 돌려보내 주세요.',
-  hr_replacement_already_recorded: '대신 활동한 날에 이미 출결이나 대조 기록이 있어 취소할 수 없습니다.',
+    '승인할 수 없는 날입니다. 원래 날이나 대신 날이 이미 지났거나, 원래 근무가 이미 처리됐거나 출결이 있거나, 대신 날이 명단 기간 밖이거나 다른 근무·배정이 있습니다. 보완 안내로 돌려보내 주세요.',
+  hr_replacement_already_recorded: '대신 활동한 날에 이미 출결이나 검토 기록이 있어 취소할 수 없습니다.',
   hr_invalid_suspension: '출근 중단 기간은 14일 이내여야 하고, 그 기간에 이 근무지 명단에 있는 분이어야 합니다.',
+  hr_active_suspension: '이 기간과 겹치는 출근 중단 기록이 이미 있습니다. 창을 닫고 목록에서 기존 기록을 확인해 주세요.',
   hr_invalid_schedule_request: '신청 내용이 맞지 않습니다. 새로고침한 뒤 다시 확인해 주세요.',
   hr_not_found: '대상을 찾지 못했습니다. 새로고침해 주세요.',
   hr_invalid_attendance_time: '시작·종료 시각(같은 날)과 휴게 시간을 확인해 주세요. 휴게는 근무 시간보다 짧아야 합니다.',
   hr_attendance_overlap: '같은 날 다른 근무와 시간이 겹칩니다. 시각을 확인해 주세요.',
   hr_future_attendance: '아직 오지 않은 날은 검토할 수 없습니다.',
   hr_missing_schedule_approval: '「옮김」·「출근 중단」으로 검토하려면 승인된 근무일 변경이나 출근 중단 기록이 있어야 합니다.',
-  hr_month_confirmed: '이미 급여를 확정한 달이라 출결을 바꿀 수 없습니다. 급여 관리자에게 확정본 교체를 요청해 주세요.',
+  hr_month_confirmed:
+    '이미 급여를 확정한 달이라 근무지 담당은 출결·근무일 변경·출근 중단을 처리할 수 없습니다. 급여 관리자에게 요청해 주세요.',
   hr_not_on_roster: '이 달 명단에 없는 분입니다.',
   hr_day_exists: '그 날에 이미 근무가 있습니다. 출결 확인에서 검토해 주세요.',
   hr_multiple_worksites: '같은 달 다른 현장에도 기록이 있어 기관에서 따로 정산해야 합니다.',
@@ -37,6 +39,8 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_invalid_pay_date: '지급일은 급여 달 1일 이후여야 합니다.',
   hr_record_immutable: '확정된 기록은 고칠 수 없습니다.',
   storage_unavailable: '명세서 저장소에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+  // 서버 앱 함수 공통 인증(`apps/dbo/api/app.ts`)이 명부가 종료된 계정에 403 으로 낸다
+  inactive: '이용이 끝난 계정입니다. 운영관리자에게 문의해 주세요.',
 }
 
 function statusOf(e: any): number | undefined {
