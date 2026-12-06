@@ -1,6 +1,6 @@
 // HR 사람별 급여 유틸 — 급여 상태 문구·색, 기본급 미리 계산, 지급·공제 항목 입력 검사, 확정 조건과 서버에 보낼 기대값
 import type { HrPayItem, HrPayState, HrPersonMonth } from '~/types/hr'
-import { minutesText, parseWonText, won } from './hr'
+import { HR_ERROR_TEXT, minutesText, monthEnd, parseWonText, won } from './hr'
 
 export const PAY_STATE_LABELS: Record<HrPersonMonth['state'], string> = {
   multi_worksite: '여러 현장 · 기관 별도 정산',
@@ -127,6 +127,14 @@ export type ConfirmForm = { payDate: string; file: File | null; checked: boolean
  * 확정본이 이미 있으면(확정 후 변경, 바뀐 것 없는 확정의 명세서 교체) 교체 사유가 필요하다 — 서버는 확정 후 변경이면
  * `hr_missing_correction_reason`, 확정이면 `hr_already_confirmed` 로 막는다.
  */
+/**
+ * 그 달이 아직 끝나지 않았으면 확정을 막는 문구, 끝났으면 null. 서버 `hr_month_not_closed` 와 같은 기준이다 —
+ * 한국 날짜로 말일까지는 열린 달이다. `month` 는 'YYYY-MM'(또는 'YYYY-MM-DD'), `today` 는 한국 날짜 'YYYY-MM-DD'
+ */
+export function monthNotClosed(month: string, today: string): string | null {
+  return today <= monthEnd(month) ? HR_ERROR_TEXT.hr_month_not_closed! : null
+}
+
 export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
   switch (p.state) {
     case 'multi_worksite':

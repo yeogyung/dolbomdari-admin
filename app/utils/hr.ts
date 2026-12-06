@@ -31,6 +31,7 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_item_conflict: '같은 항목 번호로 다른 내용이 이미 있습니다. 새로고침한 뒤 다시 넣어 주세요.',
   hr_items_exist: '지급·공제 항목이 있어 「추가 지급·공제 없음」을 확인할 수 없습니다.',
   hr_not_ready: '확정할 수 있는 상태가 아닙니다. 새로고침해 상태를 확인해 주세요.',
+  hr_month_not_closed: '그 달이 끝난 뒤(다음 달 1일부터) 확정할 수 있습니다. 남은 근무가 아직 반영되지 않았습니다.',
   hr_already_confirmed: '바뀐 것이 없어 이미 확정된 급여입니다.',
   hr_invalid_statement: '명세서 파일이 이 분·이 달의 것이 아닙니다. 파일을 다시 올려 주세요.',
   hr_statement_missing: '올린 명세서 파일을 찾지 못했습니다. 다시 올려 주세요.',

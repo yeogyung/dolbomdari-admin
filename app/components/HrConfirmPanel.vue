@@ -42,7 +42,8 @@ const uploaded = ref<{ path: string; fileName: string; fileSize: number } | null
 
 const hasConfirmation = computed(() => !!props.person.confirmation)
 const buttonLabel = computed(() => (hasConfirmation.value ? '확정본 교체' : '확정·명세서 게시'))
-const blocked = computed(() => canConfirm(props.person, form.value))
+// 끝나지 않은 달은 상태와 상관없이 확정하지 않는다(서버도 거부한다). 명세서를 고르기 전에 이유를 먼저 보인다
+const blocked = computed(() => monthNotClosed(props.month, todaySeoul()) ?? canConfirm(props.person, form.value))
 /**
  * 확정(바뀐 것 없음)에서 [명세서 교체]를 펼쳤는가. 잘못 붙인 명세서를 사유와 함께 새 PDF 로 바꿀 때만 연다(기획서 19쪽).
  * 접으면 폼이 내려가 아래 watch 가 폼을 비운다.

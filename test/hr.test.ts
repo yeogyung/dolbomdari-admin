@@ -42,6 +42,7 @@ import {
   hasEarlierConfirmation,
   isNewConfirmation,
   itemFormError,
+  monthNotClosed,
   parseAmountWon,
   statementFileError,
 } from '../app/utils/hrPay'
@@ -88,7 +89,7 @@ describe('오류 문구', () => {
       'hr_forbidden', 'hr_not_found', 'hr_invalid_data', 'hr_invalid_action', 'hr_invalid_attendance_time',
       'hr_attendance_overlap', 'hr_future_attendance', 'hr_missing_schedule_approval', 'hr_month_confirmed',
       'hr_not_on_roster', 'hr_day_exists', 'hr_multiple_worksites', 'hr_stale_rate', 'hr_stale_payroll',
-      'hr_invalid_item', 'hr_item_conflict', 'hr_items_exist', 'hr_not_ready', 'hr_already_confirmed',
+      'hr_invalid_item', 'hr_item_conflict', 'hr_items_exist', 'hr_not_ready', 'hr_month_not_closed', 'hr_already_confirmed',
       'hr_invalid_statement', 'hr_statement_missing', 'hr_missing_correction_reason', 'hr_invalid_amount',
       'hr_invalid_pay_date', 'hr_record_immutable', 'hr_invalid_schedule_request', 'storage_unavailable',
       'hr_active_suspension', 'hr_replacement_date_unavailable', 'inactive',
@@ -355,6 +356,16 @@ describe('사람별 급여', () => {
     expect(canConfirm(month(), { ...ok, payDate: '' })).toContain('지급일')
     expect(canConfirm(month(), { ...ok, checked: false })).toContain('확인')
     expect(canConfirm(month(), ok)).toBeNull()
+  })
+
+  it('끝나지 않은 달은 확정하지 않는다 — 한국 날짜로 말일까지 막고 다음 달 1일부터 연다(서버 hr_month_not_closed)', () => {
+    expect(monthNotClosed('2026-11', '2026-11-15')).toContain('끝난 뒤')
+    expect(monthNotClosed('2026-11', '2026-11-30')).toContain('끝난 뒤')
+    expect(monthNotClosed('2026-11', '2026-12-01')).toBeNull()
+    expect(monthNotClosed('2026-02', '2026-02-28')).toContain('끝난 뒤')
+    expect(monthNotClosed('2026-02', '2026-03-01')).toBeNull()
+    expect(monthNotClosed('2026-12-01', '2027-01-01')).toBeNull()
+    expect(monthNotClosed('2027-01', '2026-12-06')).toContain('끝난 뒤')
   })
 
   it('모르는 상태는 막는다 — 확인 중·확정 후 변경·확정(명세서 교체)만 확정할 수 있다', () => {
