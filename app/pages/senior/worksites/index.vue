@@ -382,10 +382,13 @@ function openRate(worksiteId: string) {
   lq.rateMonth.value = ''
   lq.rate.value = worksiteId
 }
-/** 급여 관리자 기관의 HR 근무지를 읽는다. 급여 관리자는 운영관리자·담당자만이다. 주소로 온 현장을 열 수 없으면 조용히 넘기지 않는다 */
+/**
+ * 급여 관리자 기관의 HR 근무지를 읽는다. 급여 관리자는 운영관리자·담당자만이다. 권한은 새로 읽는다 — 같은 탭에서 HR 설정으로
+ * 권한을 받고 와도 버튼이 보이게(옛 월 시급 화면과 같다). 주소로 온 현장을 열 수 없으면 조용히 넘기지 않는다
+ */
 async function loadRateSites() {
   if (me.value?.role === 'master' || me.value?.role === 'manager') {
-    await hrAccess.load()
+    await hrAccess.load(true)
     await rateSites.load()
   }
   if (lq.rate.value && !rateTarget.value) {
