@@ -149,12 +149,19 @@ export function monthLabel(month: string): string {
   return `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 }
 
+/**
+ * 금액 글자 → 정수. 숫자만(`20000`)이나 세 자리 쉼표(`20,000`)만 받는다. `Number()` 에 그대로 넘기면
+ * `0x2710`·`1e4` 가 금액으로 통과하고 사람이 흔히 쓰는 쉼표는 막힌다. `10,32` 처럼 자리가 어긋난 쉼표도 막는다
+ */
+export function parseWonText(v: unknown): number | null {
+  const raw = String(v ?? '').trim()
+  return /^(\d+|\d{1,3}(,\d{3})+)$/.test(raw) ? Number(raw.replaceAll(',', '')) : null
+}
+
 /** 월 시급 입력(숫자 칸은 number 로 올 수 있다) → 1~10,000,000 정수. 비었거나 소수·범위 밖이면 null */
 export function parseRateWon(v: unknown): number | null {
-  const raw = String(v ?? '').trim()
-  if (raw === '') return null
-  const n = Number(raw)
-  return Number.isInteger(n) && n >= 1 && n <= 10_000_000 ? n : null
+  const n = parseWonText(v)
+  return n !== null && n >= 1 && n <= 10_000_000 ? n : null
 }
 
 /** 'YYYY-MM' → 서버가 받는 달 첫날 'YYYY-MM-01' */

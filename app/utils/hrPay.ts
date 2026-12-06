@@ -1,6 +1,6 @@
 // HR 사람별 급여 유틸 — 급여 상태 문구·색, 기본급 미리 계산, 지급·공제 항목 입력 검사, 확정 조건과 서버에 보낼 기대값
 import type { HrPayItem, HrPayState, HrPersonMonth } from '~/types/hr'
-import { minutesText, won } from './hr'
+import { minutesText, parseWonText, won } from './hr'
 
 export const PAY_STATE_LABELS: Record<HrPersonMonth['state'], string> = {
   multi_worksite: '여러 현장 · 기관 별도 정산',
@@ -69,10 +69,8 @@ export const CORRECTION_REASON_MAX = 1000
 
 /** 지급·공제 금액 입력(숫자 칸은 number 로 올 수 있다) → 1~2,147,483,647 정수. 비었거나 소수·0 이하·범위 밖이면 null */
 export function parseAmountWon(v: unknown): number | null {
-  const raw = String(v ?? '').trim()
-  if (raw === '') return null
-  const n = Number(raw)
-  return Number.isInteger(n) && n >= 1 && n <= ITEM_AMOUNT_MAX ? n : null
+  const n = parseWonText(v)
+  return n !== null && n >= 1 && n <= ITEM_AMOUNT_MAX ? n : null
 }
 
 /** 명세서 버킷이 받는 파일 — PDF, 5MB 까지(`dbo-hr-statements`) */

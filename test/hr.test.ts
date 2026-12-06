@@ -427,6 +427,14 @@ describe('parseRateWon', () => {
     expect(parseRateWon('0')).toBeNull()
     expect(parseRateWon(10_000_001)).toBeNull()
   })
+
+  it('세 자리 쉼표는 받고, 16진수·지수·자리가 어긋난 쉼표·부호·소수 글자는 막는다', () => {
+    expect(parseRateWon('10,320')).toBe(10320)
+    expect(parseRateWon(' 1,000,000 ')).toBe(1_000_000)
+    for (const bad of ['0x2810', '1e4', '10,32', '1,0000', ',100', '+100', '-100', '10320.0', '10 320', 'Infinity']) {
+      expect(parseRateWon(bad), bad).toBeNull()
+    }
+  })
 })
 
 describe('parseAmountWon', () => {
@@ -442,7 +450,10 @@ describe('parseAmountWon', () => {
     expect(parseAmountWon(0)).toBeNull()
     expect(parseAmountWon(-100)).toBeNull()
     expect(parseAmountWon(100.5)).toBeNull()
-    expect(parseAmountWon('12,000')).toBeNull()
+    expect(parseAmountWon('12,000')).toBe(12000)
+    expect(parseAmountWon('0x2710')).toBeNull()
+    expect(parseAmountWon('1e4')).toBeNull()
+    expect(parseAmountWon('12,00')).toBeNull()
   })
 })
 
