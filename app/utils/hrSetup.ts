@@ -1,6 +1,7 @@
-// HR 설정 화면 유틸 — 권한 행 표기·경고(막힌 권한), 줄 수 있는 사람, HR 에 넣을 수 있는 근무지·사업
+// HR 설정 화면 유틸 — 권한 행 표기·경고(막힌 권한), 줄 수 있는 사람, HR 에 넣을 수 있는 근무지·사업, 이번 달 시급 칸
 import type { Program, Worksite } from '~/types/dbo'
-import type { HrAccessRow, HrPermission, HrSetup, HrSetupPerson, HrSetupWorksite } from '~/types/hr'
+import type { HrAccessRow, HrPermission, HrRateSite, HrSetup, HrSetupPerson, HrSetupWorksite } from '~/types/hr'
+import { won } from './hr'
 
 export const HR_PERMISSION_LABELS: Record<HrPermission, string> = {
   operator: '근무지 담당',
@@ -100,6 +101,27 @@ export function hrWorksiteWarning(w: HrSetupWorksite): string | null {
     return '근무지에 적힌 사업이 HR 사업과 달라 HR 처리가 막혀 있습니다.'
   }
   return null
+}
+
+/** 「이번 달 시급」 칸에 쓸 기관 하나의 `rates` 결과. 아직 읽는 중이면 칸에 넘기지 않는다(undefined) */
+export type InstitutionRates = { sites: HrRateSite[] } | { error: 'forbidden' | 'failed' }
+
+/** `rates` 를 못 읽은 까닭 — 급여 관리자가 아니어서(master 도 권한 행이 있어야 읽는다)인지, 그 밖인지 */
+export function ratesFailure(e: any): 'forbidden' | 'failed' {
+  return e?.data?.error === 'hr_forbidden' || (e?.status ?? e?.statusCode) === 403 ? 'forbidden' : 'failed'
+}
+
+/** HR 근무지 표의 「이번 달 시급」 칸. `rates` 는 켜진 근무지만 주므로 꺼진 근무지는 「—」다 */
+export function setupRateCell(
+  w: HrSetupWorksite,
+  rates: InstitutionRates | undefined,
+): { text: string; tone: 'value' | 'warn' | 'muted' } {
+  if (!rates) return { text: '…', tone: 'muted' }
+  if (!w.enabled) return { text: '—', tone: 'muted' }
+  if ('error' in rates) return rates.error === 'forbidden' ? { text: '급여 관리자만', tone: 'muted' } : { text: '못 읽음', tone: 'warn' }
+  const site = rates.sites.find((s) => s.worksiteId === w.worksite_id)
+  if (!site) return { text: '—', tone: 'muted' }
+  return site.current ? { text: won(site.current.hourlyRateWon), tone: 'value' } : { text: '미설정', tone: 'warn' }
 }
 
 /** HR 에 넣을 수 있는 근무지 — 운영 중이고 아직 HR 근무지가 아닌 곳 */

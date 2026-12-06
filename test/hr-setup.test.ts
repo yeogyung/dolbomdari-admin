@@ -1,7 +1,7 @@
 // HR 설정 유틸 테스트 — 막힌 권한 경고, 권한 표 순서, 줄 수 있는 사람, HR 근무지 경고, 넣을 수 있는 근무지·사업
 import { describe, it, expect } from 'vitest'
 import type { Program, Worksite } from '../app/types/dbo'
-import type { HrAccessRow, HrSetup, HrSetupPerson, HrSetupWorksite } from '../app/types/hr'
+import type { HrAccessRow, HrRateSite, HrSetup, HrSetupPerson, HrSetupWorksite } from '../app/types/hr'
 import {
   accessViews,
   accessWarning,
@@ -11,6 +11,8 @@ import {
   HR_PERMISSION_LABELS,
   hrWorksiteWarning,
   programChoicesFor,
+  ratesFailure,
+  setupRateCell,
 } from '../app/utils/hrSetup'
 
 const person = (over: Partial<HrSetupPerson> = {}): HrSetupPerson => ({
@@ -126,5 +128,41 @@ describe('HR 근무지', () => {
     ] as Program[]
     expect(programChoicesFor(ws[1], programs).map((p) => p.id)).toEqual(['g2'])
     expect(programChoicesFor(ws[0], programs).map((p) => p.id)).toEqual(['g1', 'g2'])
+  })
+})
+
+describe('HR 근무지 이번 달 시급 칸', () => {
+  const rate = (worksiteId: string, won10: number | null): HrRateSite => ({
+    worksiteId,
+    worksiteName: '청춘식당',
+    current: won10 === null ? null : { id: 'r1', hourlyRateWon: won10, reason: '기관 승인', setBy: 'p1', setAt: '2026-12-01T00:00:00Z' },
+    history: [],
+  })
+  const w = site()
+
+  it('읽는 중이면 자리만 둔다', () => {
+    expect(setupRateCell(w, undefined)).toEqual({ text: '…', tone: 'muted' })
+  })
+
+  it('시급이 있으면 금액, 없으면 미설정', () => {
+    expect(setupRateCell(w, { sites: [rate(w.worksite_id, 10320)] })).toEqual({ text: '10,320원', tone: 'value' })
+    expect(setupRateCell(w, { sites: [rate(w.worksite_id, null)] })).toEqual({ text: '미설정', tone: 'warn' })
+  })
+
+  it('꺼진 근무지와 목록에 없는 근무지는 「—」 — `rates` 는 켜진 근무지만 준다', () => {
+    expect(setupRateCell(site({ enabled: false }), { sites: [rate(w.worksite_id, 10320)] })).toEqual({ text: '—', tone: 'muted' })
+    expect(setupRateCell(w, { sites: [rate('other', 10320)] })).toEqual({ text: '—', tone: 'muted' })
+  })
+
+  it('기관을 못 읽으면 까닭을 가른다 — 급여 관리자가 아니면 「급여 관리자만」, 그 밖은 「못 읽음」', () => {
+    expect(setupRateCell(w, { error: 'forbidden' })).toEqual({ text: '급여 관리자만', tone: 'muted' })
+    expect(setupRateCell(w, { error: 'failed' })).toEqual({ text: '못 읽음', tone: 'warn' })
+  })
+
+  it('권한 없음은 서버 코드나 403 으로 안다', () => {
+    expect(ratesFailure({ data: { error: 'hr_forbidden' } })).toBe('forbidden')
+    expect(ratesFailure({ status: 403 })).toBe('forbidden')
+    expect(ratesFailure({ statusCode: 500 })).toBe('failed')
+    expect(ratesFailure(new Error('network'))).toBe('failed')
   })
 })

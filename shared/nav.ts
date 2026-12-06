@@ -67,7 +67,7 @@ export const ATTENDANCE_REQUESTS_PATH = '/senior/attendance-requests'
 /**
  * HR(근무·급여, 2026-12-05). 권한은 둘이다 — 근무지 담당(operator)은 근무지 하나, 급여 관리자(payroll_manager)는 기관 전체(운영관리자·담당자만)다.
  * 기획서대로(2026-12-06) 새 메뉴는 「급여」의 개인별 월 급여뿐이다. 출결 확인은 출퇴근 기록 탭, 근무일 변경은 근무표 탭,
- * 현장별 월 시급은 근무지·수요처 목록의 [월 시급]으로 기존 메뉴 안에 있다. 개인별 월 급여는 급여 관리자 몫이라 담당자에게만 열고
+ * 현장별 월 시급은 근무지 상세의 「월 시급」으로 기존 메뉴 안에 있다. 개인별 월 급여는 급여 관리자 몫이라 담당자에게만 열고
  * 수요처에는 막는다. 설정은 master 만 한다
  */
 export const HR_PAYROLL_PATH = '/senior/hr/payroll'
@@ -167,7 +167,7 @@ const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/
 const MANAGER_EXACT_PATHS = [
   '/senior',
   '/senior/reports',
-  // 명부·근무지(2026-11-11) — 맡은 근무지만 읽기. 상세는 master 전용 API(명부 상세·수정·배정)를 불러 열지 않는다
+  // 명부·근무지(2026-11-11) — 맡은 근무지만 읽기. 명부 상세는 master 전용 API(명부 상세·수정·배정)를 불러 열지 않는다(근무지 상세는 아래 `MANAGER_DETAIL_PATHS`)
   '/senior/workers',
   '/senior/worksites',
   // 근무표(QA SHIFT-08) · 채팅(MGR-02 · ACCT-03, 결정 D35 — 본인이 든 방만) · AI 문서 목록·올리기(MGR-05). 문서 상세·버전은 master 몫이다
@@ -177,13 +177,23 @@ const MANAGER_EXACT_PATHS = [
   '/senior/documents/new',
 ]
 
+/**
+ * 담당자에게 **바로 아래 한 단계**(`/주소/<id>`)만 연 화면 — 근무지 상세(2026-12-07). 급여 관리자인 담당자가 월 시급 카드를 연다.
+ * 급여 관리 근무지인지는 화면이 다시 보고, 시급 읽기·저장은 서버가 급여 관리자 권한으로 막는다
+ */
+const MANAGER_DETAIL_PATHS = ['/senior/worksites']
+
 /** 연 화면 아래에서도 담당자에게 막는 주소 — 문자 실패 모아 보기는 전체 발송 기록이라 master 몫이다 */
 const MANAGER_DENIED = ['/senior/notices/sms']
 
 /** 담당자가 이 경로에 들어갈 수 있는가. 접두만 같은 다른 경로(`/senior/holidays-x`)는 막는다 */
 export function managerAllows(path: string): boolean {
   if (allows(MANAGER_DENIED, path)) return false
-  return allows(MANAGER_PATHS, path) || MANAGER_EXACT_PATHS.some((p) => path === p || path === `${p}/`)
+  return (
+    allows(MANAGER_PATHS, path) ||
+    MANAGER_EXACT_PATHS.some((p) => path === p || path === `${p}/`) ||
+    MANAGER_DETAIL_PATHS.some((p) => /^[^/]+\/?$/.test(path.startsWith(`${p}/`) ? path.slice(p.length + 1) : ''))
+  )
 }
 
 /**

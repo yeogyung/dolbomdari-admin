@@ -24,6 +24,7 @@ import {
   seoulDateOf,
   withdrawnBySenior,
   won,
+  worksiteRateArea,
 } from '../app/utils/hr'
 import {
   HR_STATE_LABELS,
@@ -197,8 +198,35 @@ describe('HR 일로 가는 주소', () => {
     })
   })
 
-  it('월 시급은 근무지·수요처 목록에서 그 현장·달의 창을 연다', () => {
-    expect(hrRateLink('w1', '2026-11')).toEqual({ path: '/senior/worksites', query: { rate: 'w1', rateMonth: '2026-11' } })
+  it('월 시급은 그 근무지 상세의 월 시급 카드를 그 달로 연다', () => {
+    expect(hrRateLink('w1', '2026-11')).toEqual({ path: '/senior/worksites/w1', query: { rateMonth: '2026-11' } })
+  })
+})
+
+describe('근무지 상세의 월 시급 카드', () => {
+  it('급여 관리자면 고칠 수 있다 — HR 설정이나 다른 기관을 못 읽었어도', () => {
+    expect(worksiteRateArea(true, undefined, false)).toBe('edit')
+    expect(worksiteRateArea(true, { enabled: true }, true)).toBe('edit')
+  })
+
+  it('HR 근무지가 아니라고 알면 카드를 두지 않는다 — 권한을 못 읽었어도', () => {
+    expect(worksiteRateArea(false, null, false)).toBe('none')
+    expect(worksiteRateArea(false, null, true)).toBe('none')
+  })
+
+  it('HR 근무지인지 모르면(담당자 · HR 설정 못 읽음) 카드가 없고, 권한·현장을 못 읽었으면 다시 읽게 한다', () => {
+    expect(worksiteRateArea(false, undefined, false)).toBe('none')
+    expect(worksiteRateArea(false, undefined, true)).toBe('failed')
+  })
+
+  it('HR 근무지인데 고칠 수 없으면 까닭을 가른다 — 꺼짐이 먼저다(켜야 급여 관리자도 고친다)', () => {
+    expect(worksiteRateArea(false, { enabled: false }, false)).toBe('disabled')
+    expect(worksiteRateArea(false, { enabled: false }, true)).toBe('disabled')
+    expect(worksiteRateArea(false, { enabled: true }, false)).toBe('forbidden')
+  })
+
+  it('켜진 HR 근무지에서 권한·현장을 못 읽었으면 권한 없음이라 단정하지 않는다', () => {
+    expect(worksiteRateArea(false, { enabled: true }, true)).toBe('failed')
   })
 })
 

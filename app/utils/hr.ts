@@ -232,9 +232,28 @@ export function hrScheduleLink(worksiteId: string, month: string) {
   return { path: '/senior/roster', query: { tab: 'schedule', hrWorksite: worksiteId, hrMonth: month } }
 }
 
-/** 현장별 월 시급 — 근무지·수요처 목록에서 연 그 현장의 월 시급 창(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) */
+/** 현장별 월 시급 — 그 근무지 상세의 월 시급 카드, 그 달로(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) */
 export function hrRateLink(worksiteId: string, month: string) {
-  return { path: '/senior/worksites', query: { rate: worksiteId, rateMonth: month } }
+  return { path: `/senior/worksites/${worksiteId}`, query: { rateMonth: month } }
+}
+
+/**
+ * 근무지 상세의 월 시급 카드. `canEdit` 은 이 기관의 급여 관리자인지(`useHrManagerSites` 에 이 근무지가 있다),
+ * `hrSite` 는 HR 설정의 그 근무지 행 — HR 근무지가 아니면 null, 모르면(담당자 · HR 설정 못 읽음) undefined.
+ * `loadFailed` 는 HR 권한이나 급여 관리 현장을 못 읽었는가 — 그때는 권한 없음이라 단정하지 않고 다시 읽게 한다.
+ * 꺼짐이 먼저다. 켜야 급여 관리자도 고친다
+ */
+export type RateArea = 'edit' | 'disabled' | 'failed' | 'forbidden' | 'none'
+export function worksiteRateArea(
+  canEdit: boolean,
+  hrSite: { enabled: boolean } | null | undefined,
+  loadFailed: boolean,
+): RateArea {
+  if (canEdit) return 'edit'
+  if (hrSite === null) return 'none'
+  if (hrSite && !hrSite.enabled) return 'disabled'
+  if (loadFailed) return 'failed'
+  return hrSite ? 'forbidden' : 'none'
 }
 
 // ── 권한으로 고를 것

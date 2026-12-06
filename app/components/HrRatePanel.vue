@@ -1,4 +1,4 @@
-<!-- HR 현장별 월 시급 영역 — 근무지·수요처 목록에서 고른 현장 하나의 급여월 기본 시급을 사유와 함께 정하고 이력을 본다 (/dbo/hr/query:rates, /dbo/hr/pay:set_rate) -->
+<!-- HR 현장별 월 시급 영역 — 근무지 상세에서 그 현장의 급여월 기본 시급을 사유와 함께 정하고 이력을 본다 (/dbo/hr/query:rates, /dbo/hr/pay:set_rate) -->
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue'
 import type { HrRateSite } from '~/types/hr'
@@ -7,8 +7,6 @@ import { isMaybeSaved } from '~/utils/managerKnowledge'
 const props = defineProps<{ worksiteId: string; institutionId: string }>()
 /** 급여월(`YYYY-MM`) — 쓰는 화면이 주소(`rateMonth`)에 둔다. 고를 수 있는 달이어야 한다(`monthFromQuery`) */
 const month = defineModel<string>('month', { required: true })
-/** 저장 중인지 — 쓰는 화면이 그동안 창을 닫지 못하게 한다. 닫히면 저장 실패를 알릴 곳이 없다 */
-const busy = defineModel<boolean>('busy', { default: false })
 
 const RATE_MAX = 10_000_000
 const REASON_MAX = 1000
@@ -28,9 +26,8 @@ const rateInput = ref<string | number>('')
 const reason = ref('')
 const saving = ref(false)
 const formError = ref('')
-watch(saving, (v) => {
-  busy.value = v
-})
+/** 저장 중에 화면을 떠나면 실패·응답 유실 안내(`formError`)를 볼 곳이 없다 — 끝날 때까지 막는다 */
+useBusyLeaveGuard(saving)
 
 function resetForm() {
   rateInput.value = site.value?.current ? String(site.value.current.hourlyRateWon) : ''

@@ -79,7 +79,6 @@ describe('managerAllows', () => {
     }
     for (const p of [
       '/senior/workers/abc',
-      '/senior/worksites/abc',
       '/senior/accounts',
       '/senior/programs',
       '/senior/reports/x',
@@ -87,6 +86,16 @@ describe('managerAllows', () => {
       '/senior-x',
       '/users',
     ]) {
+      expect(managerAllows(p)).toBe(false)
+    }
+  })
+
+  // 2026-12-07 — 급여 관리자인 담당자가 근무지 상세의 월 시급 카드를 연다. 급여 관리 근무지인지는 화면이 다시 본다
+  it('근무지 상세는 한 단계만 연다', () => {
+    for (const p of ['/senior/worksites/abc', '/senior/worksites/abc/']) {
+      expect(managerAllows(p)).toBe(true)
+    }
+    for (const p of ['/senior/worksites/abc/edit', '/senior/worksites-x/abc', '/senior/worksites//abc']) {
       expect(managerAllows(p)).toBe(false)
     }
   })
@@ -124,8 +133,9 @@ describe('managerAllows — 명부·근무지(읽기)', () => {
     }
   })
 
-  it('명부·근무지 상세와 접두만 같은 주소는 막는다', () => {
-    for (const p of ['/senior/workers/abc', '/senior/worksites/abc', '/senior/workers-x', '/senior/worksites-x']) {
+  // 근무지 상세는 2026-12-07 부터 연다(급여 관리자의 월 시급) — 위 「근무지 상세는 한 단계만 연다」
+  it('명부 상세와 접두만 같은 주소는 막는다', () => {
+    for (const p of ['/senior/workers/abc', '/senior/workers-x', '/senior/worksites-x']) {
       expect(managerAllows(p)).toBe(false)
     }
   })
@@ -144,7 +154,7 @@ describe('roleAllows', () => {
     for (const p of ['/senior', '/senior/reports', '/senior/attendance', '/senior/holidays', '/senior/attendance-requests']) {
       expect(roleAllows('manager', p)).toBe(true)
     }
-    for (const p of ['/', '/users', '/senior/workers/abc', '/senior/worksites/abc', '/senior/accounts', '/senior/notices/sms', '/senior/reports/x']) {
+    for (const p of ['/', '/users', '/senior/workers/abc', '/senior/worksites/abc/x', '/senior/accounts', '/senior/notices/sms', '/senior/reports/x']) {
       expect(roleAllows('manager', p)).toBe(false)
     }
   })

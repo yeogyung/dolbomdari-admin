@@ -1,4 +1,4 @@
-// 급여 관리자 기관의 HR 현장 고르기 — 기관마다 `rates` 를 한 번 읽어 모은다(개인별 월 급여·근무지 목록의 월 시급·HR 탭)
+// 급여 관리자 기관의 HR 현장 고르기 — 기관마다 `rates` 를 한 번 읽어 모은다(개인별 월 급여·근무지 상세의 월 시급·HR 탭)
 import { ref } from 'vue'
 import type { Choice } from '~/utils/hr'
 
@@ -9,7 +9,7 @@ import type { Choice } from '~/utils/hr'
 export function useHrManagerSites() {
   const api = useHrApi()
   const hrAccess = useHrAccess()
-  /** 현장마다 기관을 든다 — 월 시급 창이 그 기관으로 `rates` 를 읽는다 */
+  /** 현장마다 기관을 든다 — 근무지 상세의 월 시급이 그 기관으로 `rates` 를 읽는다 */
   const sites = ref<(Choice & { institutionId: string })[]>([])
   const error = ref('')
 

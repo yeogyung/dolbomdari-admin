@@ -451,4 +451,21 @@ PDF·PNG(여러 장은 세로로 이어 붙인 한 장)로 저장한다. 공개 
 - [x] vitest 761 · `nuxt prepare` + vue-tsc(`-p .nuxt/tsconfig.app.json`) 16건(기준과 같음) · build 성공
 - [x] 브라우저 확인 — 운영 연결 3100(메뉴·탭·빈 상태)과 가짜 Supabase 3200(급여 관리자 [월 시급] 창 저장·달 바꾸기·닫기, 개인별 월 급여의 세 링크, 수요처 탭, 휴대폰 폭에서 출결 확인 탭 숨김)
 - [x] 리뷰 에이전트(code-reviewer) — 1건(휴대폰 폭 규칙) 반영, 참고 2건 중 월 시급 창 저장 중 닫기 막음. 커밋
-- [ ] 운영 배포(main push = Vercel 운영)는 사용자에게 묻고 한다
+- [x] develop·main push (2026-12-07 01:53, `e29e88a`) — Vercel Production 배포는 성공
+- [ ] **실제 운영 주소 `admin.carebridges.kr` 은 Netlify 라 이 push 로 바뀌지 않는다.** Vercel 은 Supabase env 가 없어 500. 배포 경로를 사용자와 정한다
+
+## 월 시급을 근무지 상세로 옮기기 · HR 설정 시급 칸 (2026-12-07)
+
+사용자 요청: 「근무지 상세에도 급여 나오도록 하고 급여 수정을 리스트가 아닌 상세에서」, 「HR 설정의 근무지 리스트에 시급 컬럼과 상세 버튼」.
+결정(사용자): 담당자인 급여 관리자에게도 상세를 연다(기획서 145쪽 「지정 급여 관리자가 기존 현장 관리에서 현장을 선택해 월 시급 영역으로 진입」).
+
+- [x] 담당자 라우트 가드 — `/senior/worksites/<id>` 한 단계만 연다 (verify: `nav.test.ts`)
+- [x] `hrRateLink` → 근무지 상세(`?rateMonth=`), 미설정 안내 문구 (verify: `hr.test.ts`)
+- [x] 상세 월 시급 영역 판정 `worksiteRateArea` — 권한·현장 못 읽음(`failed`) 포함 (verify: `hr.test.ts`)
+- [x] HR 설정 시급 칸 판정 `setupRateCell` (verify: `hr-setup.test.ts`)
+- [x] 근무지 상세 — 월 시급 카드(급여월·기본 시급·사유·이력), 담당자는 급여 관리자 근무지만·기본 정보와 월 시급만
+- [x] 근무지 목록 — [월 시급] 버튼·창 제거, 담당자에게도 급여 관리자 근무지의 [상세]
+- [x] HR 설정 — 「이번 달 시급」 칸, [상세] 버튼
+- [x] vitest 772 · vue-tsc(기준 16) · 3100 브라우저 확인(master) · 가짜 Supabase 3200(담당자 · master 까닭 줄 · 권한 조회 실패 · 저장 중 이탈)
+- [x] 리뷰 에이전트(code-reviewer) — 권한 조회 실패를 권한 없음으로 본 것, 저장 중 이탈 막기가 사라진 것 반영
+- [x] 커밋

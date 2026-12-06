@@ -1,13 +1,15 @@
-<!-- HR 설정 — master 가 HR 기관·HR 근무지(시범 근무지)·권한(근무지 담당·급여 관리자)을 넣고 뺀다 (dbo-admin /hr/*) -->
+<!-- HR 설정 — master 가 HR 기관·HR 근무지(시범 근무지)·권한(근무지 담당·급여 관리자)을 넣고 뺀다, 근무지별 이번 달 시급을 본다 (dbo-admin /hr/*) -->
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type { Column } from '~/types/table'
 import type { Program, Worksite } from '~/types/dbo'
 import type { HrPermission, HrSetup, HrSetupWorksite } from '~/types/hr'
+import type { InstitutionRates } from '~/utils/hrSetup'
 
 useAdminHeader().setHeader('HR 설정')
 
 const api = useDboAdmin()
+const hrApi = useHrApi()
 const toast = useToast()
 
 const setup = ref<HrSetup | null>(null)
@@ -42,8 +44,34 @@ async function load() {
   if (aux) console.error('[hr] setup.aux', aux.reason)
   auxError.value = aux ? `근무지·사업 목록을 불러오지 못했습니다. 「근무지 넣기」의 고르기가 비어 있을 수 있습니다. ${dboErrorMessage(aux.reason)}` : ''
   loading.value = false
+  loadRates()
 }
 onMounted(load)
+
+/*
+ * 이번 달 시급 칸 — 기관마다 `rates` 를 이번 달로 읽는다. 급여 관리자만 읽으므로(master 도 권한 행이 있어야 한다)
+ * 권한이 없는 기관은 칸에 「급여 관리자만」이 보인다(`setupRateCell`). 고치기는 근무지 상세의 월 시급에서 한다
+ */
+const rateMonth = todaySeoul().slice(0, 7)
+const rates = ref<Record<string, InstitutionRates>>({})
+/** 읽기 순번 — 처리 뒤 다시 읽기가 겹쳐도 마지막 읽기만 반영한다 */
+let rateSequence = 0
+async function loadRates() {
+  const current = ++rateSequence
+  const institutions = setup.value?.institutions ?? []
+  const entries = await Promise.all(
+    institutions.map(async (i): Promise<[string, InstitutionRates]> => {
+      try {
+        return [i.id, { sites: await hrApi.rates(i.id, payrollMonth(rateMonth)) }]
+      } catch (e) {
+        const failure = ratesFailure(e)
+        if (failure === 'failed') console.error('[hr] setup.rates', e)
+        return [i.id, { error: failure }]
+      }
+    }),
+  )
+  if (current === rateSequence) rates.value = Object.fromEntries(entries)
+}
 
 const institutionName = (id: string) => setup.value?.institutions.find((i) => i.id === id)?.name ?? '—'
 const institutionOptions = computed(() => (setup.value?.institutions ?? []).map((i) => ({ label: i.name, value: i.id })))
@@ -86,8 +114,13 @@ const siteColumns: Column[] = [
   { key: 'institution', label: '기관' },
   { key: 'program_name', label: '사업' },
   { key: 'enabled', label: '상태' },
+  { key: 'rate', label: `${monthLabel(rateMonth)} 시급`, align: 'right' },
 ]
 const siteRows = computed(() => setup.value?.worksites ?? [])
+/** 근무지마다 시급 칸 — 기관의 `rates` 결과에서 고른다 */
+const rateCells = computed(() =>
+  Object.fromEntries(siteRows.value.map((w) => [w.worksite_id, setupRateCell(w, rates.value[w.institution_id])])),
+)
 
 const siteOpen = ref(false)
 /** 고르지 않은 칸은 null — SelectField 는 null 일 때만 「… 고르기」를 보인다 */
@@ -264,8 +297,22 @@ async function revoke(id: string, label: string) {
               {{ hrWorksiteWarning(row as HrSetupWorksite) }}
             </span>
           </template>
+          <template #cell-rate="{ row }">
+            <span
+              class="tabular-nums"
+              :class="{
+                'font-medium text-ink': rateCells[row.worksite_id]?.tone === 'value',
+                'font-medium text-accent': rateCells[row.worksite_id]?.tone === 'warn',
+                'text-muted': rateCells[row.worksite_id]?.tone === 'muted',
+              }"
+            >
+              {{ rateCells[row.worksite_id]?.text }}
+            </span>
+          </template>
           <template #actions="{ row }">
             <div class="flex items-center justify-end gap-3">
+              <!-- 근무지 상세 — 기본 정보·월 시급(급여 관리자가 고친다)·근무자 -->
+              <NuxtLink :to="`/senior/worksites/${row.worksite_id}`" class="text-sm font-medium text-brand-500 hover:underline">상세</NuxtLink>
               <button
                 type="button"
                 class="text-sm font-medium text-brand-500 hover:underline"

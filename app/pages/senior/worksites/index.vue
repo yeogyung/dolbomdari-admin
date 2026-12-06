@@ -21,7 +21,7 @@ setHeader('근무지·수요처')
 const all = ref<Worksite[]>([])
 // 검색·필터·정렬·페이지는 주소에 담는다 — 상세에서 뒤로 오면 그대로다(QA 2026-10-11)
 const lq = useListQuery(
-  { page: 1, size: 20, q: '', program: '', care: '', contact: '', seniors: '', status: '', sort: 'name', dir: 'asc', rate: '', rateMonth: '' },
+  { page: 1, size: 20, q: '', program: '', care: '', contact: '', seniors: '', status: '', sort: 'name', dir: 'asc' },
   { committed: ['q'] },
 )
 const page = lq.page
@@ -352,53 +352,16 @@ watch(formOpen, (v) => {
 })
 
 /*
- * 현장별 월 시급(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) — 급여 관리자 기관의 HR 근무지 줄에
- * [월 시급]을 단다. 근무지 상세는 master 전용이라 담당자인 급여 관리자도 여는 목록 줄에 둔다.
- * 연 현장·달은 주소(`rate`·`rateMonth`)에 둔다 — 개인별 월 급여의 [시급 설정]이 이 주소로 온다(`hrRateLink`)
+ * 근무지 상세의 월 시급(2026-12-07) — 담당자는 급여 관리자 기관의 켜진 HR 근무지만 상세를 연다. 그 근무지를 알려고 읽는다.
+ * 권한은 새로 읽는다 — 같은 탭에서 HR 설정으로 권한을 받고 와도 [상세]가 보이게. master 는 모든 줄에 [상세]가 있어 읽지 않는다
  */
 const hrAccess = useHrAccess()
 const rateSites = useHrManagerSites()
-const rateMonths = hrMonths(todaySeoul())
 const rateSiteIds = computed(() => new Set(rateSites.sites.value.map((s) => s.value)))
-const rateTarget = computed(() => rateSites.sites.value.find((s) => s.value === lq.rate.value) ?? null)
-const rateOpen = computed({
-  get: () => !!rateTarget.value,
-  set: (v: boolean) => {
-    if (v) return
-    lq.rate.value = ''
-    lq.rateMonth.value = ''
-  },
-})
-/** 창의 급여월 — 주소에 없거나 고를 수 없는 달이면 이번 달 */
-const rateMonth = computed({
-  get: () => monthFromQuery(rateMonths, lq.rateMonth.value, rateMonths[1]!.value),
-  set: (v: string) => {
-    lq.rateMonth.value = v
-  },
-})
-/** 월 시급 저장 중 — 그동안 창을 닫지 않는다(`HrRatePanel` 의 `busy`) */
-const rateBusy = ref(false)
-function openRate(worksiteId: string) {
-  lq.rateMonth.value = ''
-  lq.rate.value = worksiteId
-}
-/**
- * 급여 관리자 기관의 HR 근무지를 읽는다. 급여 관리자는 운영관리자·담당자만이다. 권한은 새로 읽는다 — 같은 탭에서 HR 설정으로
- * 권한을 받고 와도 버튼이 보이게(옛 월 시급 화면과 같다). 주소로 온 현장을 열 수 없으면 조용히 넘기지 않는다
- */
 async function loadRateSites() {
-  if (me.value?.role === 'master' || me.value?.role === 'manager') {
-    await hrAccess.load(true)
-    await rateSites.load()
-  }
-  if (lq.rate.value && !rateTarget.value) {
-    toast.add({
-      title: '월 시급을 열 수 없습니다.',
-      description: rateSites.error.value || '급여 관리자 권한이 있는 켜진 HR 근무지가 아닙니다. 「HR 설정」을 확인해 주세요.',
-      color: 'warning',
-    })
-    rateOpen.value = false
-  }
+  if (me.value?.role !== 'manager') return
+  await hrAccess.load(true)
+  await rateSites.load()
 }
 
 onMounted(() => {
@@ -521,9 +484,9 @@ onMounted(() => {
 
       <template #actions="{ row }">
         <div class="flex justify-end gap-3">
-          <!-- 근무지 상세 — 근무자·근무 시각(QA 2026-10-11). 명부가 master 전용이라 master 만 -->
+          <!-- 근무지 상세 — 근무자·근무 시각(QA 2026-10-11)과 월 시급. 명부가 master 전용이라 담당자는 급여 관리 근무지만(월 시급) -->
           <NuxtLink
-            v-if="me?.role === 'master'"
+            v-if="me?.role === 'master' || rateSiteIds.has(row.id)"
             :to="`/senior/worksites/${row.id}`"
             class="text-sm font-medium text-brand-500 hover:underline"
           >
@@ -543,14 +506,6 @@ onMounted(() => {
             @click="openQr(row)"
           >
             QR
-          </button>
-          <button
-            v-if="rateSiteIds.has(row.id)"
-            type="button"
-            class="text-sm font-medium text-brand-500 hover:underline"
-            @click="openRate(row.id)"
-          >
-            월 시급
           </button>
         </div>
       </template>
@@ -674,18 +629,6 @@ onMounted(() => {
           재발급
         </AppButton>
       </template>
-    </AppModal>
-
-    <!-- 현장별 월 시급 -->
-    <AppModal v-model:open="rateOpen" :title="`${rateTarget?.label ?? ''} 월 시급`" width="max-w-lg" :before-close="() => !rateBusy">
-      <HrRatePanel
-        v-if="rateTarget"
-        :key="rateTarget.value"
-        v-model:month="rateMonth"
-        v-model:busy="rateBusy"
-        :worksite-id="rateTarget.value"
-        :institution-id="rateTarget.institutionId"
-      />
     </AppModal>
   </div>
 </template>

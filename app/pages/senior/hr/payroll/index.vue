@@ -102,7 +102,7 @@ function attendanceLink(r: HrPayrollRow) {
     ? hrScheduleLink(worksiteId.value, month.value)
     : hrAttendanceLink(worksiteId.value, month.value)
 }
-/** 시급 미설정의 이동처 — 근무지·수요처의 이 현장 월 시급 창, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
+/** 시급 미설정의 이동처 — 이 현장 근무지 상세의 월 시급, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
 const ratesLink = computed(() => hrRateLink(worksiteId.value, month.value))
 function personLink(r: HrPayrollRow) {
   return { path: '/senior/hr/payroll/person', query: { worksite: worksiteId.value, directory: r.directoryId, month: month.value } }

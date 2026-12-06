@@ -70,7 +70,7 @@ watch(keyText, () => {
 function toList() {
   return navigateTo({ path: '/senior/hr/payroll', query: { worksite: worksiteId.value, month: month.value } })
 }
-/** 시급 미설정을 풀 곳 — 근무지·수요처의 이 현장 월 시급 창, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
+/** 시급 미설정을 풀 곳 — 이 현장 근무지 상세의 월 시급, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
 const ratesLink = computed(() => hrRateLink(worksiteId.value, month.value))
 /** 처리 안 된 근무일 변경 신청을 처리할 곳 — 근무표의 「근무일 변경」 탭, 이 현장·달로 */
 const scheduleLink = computed(() => hrScheduleLink(worksiteId.value, month.value))
