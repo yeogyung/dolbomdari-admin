@@ -140,7 +140,7 @@ export function canConfirm(p: HrPersonMonth, f: ConfirmForm): string | null {
     case 'multi_worksite':
       return '여러 현장에 기록이 있어 기관에서 따로 정산합니다.'
     case 'rate_missing':
-      return '이 달 시급이 아직 없습니다. 현장별 월 시급을 먼저 설정해 주세요.'
+      return '이 달 시급이 아직 없습니다. 근무지·수요처의 [월 시급]에서 먼저 설정해 주세요.'
     case 'attendance_needed':
       return '확인이 필요한 출결이 남아 있습니다. 출결 확인을 먼저 마쳐 주세요.'
     case 'items_needed':

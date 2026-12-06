@@ -4,8 +4,11 @@ import type { HrAccess, HrDay, HrPersonMonth, HrScheduleRequest } from '../app/t
 import {
   HR_ERROR_TEXT,
   dayLabel,
+  hrAttendanceLink,
   hrErrorMessage,
   hrMonths,
+  hrRateLink,
+  hrScheduleLink,
   monthFromQuery,
   hrSetupErrorMessage,
   hrSetupUnsupported,
@@ -178,6 +181,24 @@ describe('권한으로 고를 근무지·기관', () => {
     expect(pickSite(list, 'w9', false)).toBe('w1')
     expect(pickSite(list, '', true)).toBe('w1')
     expect(pickSite([], '', false)).toBe('')
+  })
+})
+
+// 기획서 위치(2026-12-06) — 받는 화면의 `useListQuery` 칸 이름과 같아야 그 탭·현장·달로 열린다
+describe('HR 일로 가는 주소', () => {
+  it('출결 확인은 출퇴근 기록의 hr 탭, 근무일 변경은 근무표의 schedule 탭으로 현장·달을 들고 간다', () => {
+    expect(hrAttendanceLink('w1', '2026-11')).toEqual({
+      path: '/senior/attendance',
+      query: { tab: 'hr', hrWorksite: 'w1', hrMonth: '2026-11' },
+    })
+    expect(hrScheduleLink('w1', '2026-11')).toEqual({
+      path: '/senior/roster',
+      query: { tab: 'schedule', hrWorksite: 'w1', hrMonth: '2026-11' },
+    })
+  })
+
+  it('월 시급은 근무지·수요처 목록에서 그 현장·달의 창을 연다', () => {
+    expect(hrRateLink('w1', '2026-11')).toEqual({ path: '/senior/worksites', query: { rate: 'w1', rateMonth: '2026-11' } })
   })
 })
 

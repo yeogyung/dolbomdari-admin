@@ -16,6 +16,7 @@ import {
   type BulkSplit,
 } from '~/utils/attendanceBulk'
 import { failureLines, runSequential } from '~/utils/bulkRun'
+import { hrWorkVisible } from '#shared/nav'
 
 const api = useDboAdmin()
 const { listChangesByShifts } = useAttendanceChanges()
@@ -24,20 +25,34 @@ const { setHeader } = useAdminHeader()
 const { me } = useAdminRole()
 setHeader('출퇴근 기록')
 
-/**
- * 「삭제 기록」 탭은 master 만 본다. 서버도 master 가 아니면 403 이다.
- * 「내 요청」 탭은 수요처만 본다 — 보낸 조정 요청과 처리 결과(QA 2026-11-02 PARTNER-01)
- */
-const tab = ref<'records' | 'deletions' | 'requests'>('records')
-
 const rows = ref<AttendanceShift[]>([])
 const total = ref(0)
 // 검색·기간·근무지·정렬·페이지는 주소에 담는다 — 다른 화면에 다녀와도 조회 조건이 그대로다.
 // 검색어·기간은 「조회」를 눌러야 정해지는 칸이라 commit() 때 싣는다
 const lq = useListQuery(
-  { page: 1, size: 20, q: '', from: todaySeoul(), to: todaySeoul(), program: '', worksite: '', display: '', sort: 'work_date' },
+  {
+    page: 1, size: 20, q: '', from: todaySeoul(), to: todaySeoul(), program: '', worksite: '', display: '', sort: 'work_date',
+    tab: 'records', hrWorksite: '', hrMonth: '',
+  },
   { committed: ['q', 'from', 'to'] },
 )
+/**
+ * 「삭제 기록」 탭은 master 만 본다. 서버도 master 가 아니면 403 이다.
+ * 「내 요청」 탭은 수요처만 본다 — 보낸 조정 요청과 처리 결과(QA 2026-11-02 PARTNER-01)
+ * 「출결 확인」(`hr`) 탭은 HR 근무지 담당·급여 관리자가 본다(기획서 「기존 출결 메뉴에서 현장·날짜 선택」, `hrWorkVisible`).
+ * HR 화면은 휴대폰 폭에서 열지 않는다 — 셸(`AdminShell` 의 `pcOnly`)처럼 들어올 때만 막고 넓어지면 푼다. 열린 탭을 폭이 줄었다고
+ * 내리면 검토 창의 입력이 안내 없이 사라진다. 탭·HR 현장·달은 주소에 둔다 — 개인별 월 급여의 이동 링크(`hrAttendanceLink`)가 이리로 온다
+ */
+const tab = lq.tab
+const hrWorksite = lq.hrWorksite
+const hrMonth = lq.hrMonth
+const hrAccess = useHrAccess()
+const phone = usePhoneWidth()
+const hrPhoneBlocked = ref(phone.value)
+watch(phone, (v) => {
+  if (!v) hrPhoneBlocked.value = false
+})
+const hrTab = computed(() => !!me.value && !hrPhoneBlocked.value && hrWorkVisible(me.value.role, hrAccess.access.value))
 const page = lq.page
 const pageSize = lq.size
 const q = lq.q
@@ -631,7 +646,7 @@ onMounted(() => {
 
 <template>
   <div class="flex min-h-[calc(100vh-8rem)] flex-col gap-6">
-    <div v-if="me?.role === 'master' || me?.role === 'worksite'" class="flex gap-2" role="tablist">
+    <div v-if="me?.role === 'master' || me?.role === 'worksite' || hrTab" class="flex gap-2" role="tablist">
       <AppButton
         size="sm"
         role="tab"
@@ -654,7 +669,7 @@ onMounted(() => {
         삭제 기록
       </AppButton>
       <AppButton
-        v-else
+        v-else-if="me?.role === 'worksite'"
         size="sm"
         role="tab"
         :aria-selected="tab === 'requests'"
@@ -664,10 +679,22 @@ onMounted(() => {
       >
         내 요청
       </AppButton>
+      <AppButton
+        v-if="hrTab"
+        size="sm"
+        role="tab"
+        :aria-selected="tab === 'hr'"
+        :variant="tab === 'hr' ? 'solid' : 'outline'"
+        :color="tab === 'hr' ? 'primary' : 'neutral'"
+        @click="tab = 'hr'"
+      >
+        출결 확인
+      </AppButton>
     </div>
 
     <AttendanceDeletionsPanel v-if="tab === 'deletions' && me?.role === 'master'" />
     <AttendanceRequestsPanel v-else-if="tab === 'requests' && me?.role === 'worksite'" />
+    <HrWorksiteMonth v-else-if="tab === 'hr' && hrTab" v-model:worksite="hrWorksite" v-model:month="hrMonth" kind="attendance" />
 
     <template v-else>
     <Teleport to="#admin-topbar-actions">

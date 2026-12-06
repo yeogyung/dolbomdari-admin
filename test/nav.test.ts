@@ -1,6 +1,6 @@
 // 롤별 사이드바 메뉴와 라우트 가드 판정 — 담당자는 대시보드·명부·근무지·근무표·출퇴근·조정 요청·휴무·리포트·공지·채팅·FAQ·AI 문서만 본다
 import { describe, expect, it } from 'vitest'
-import { getApps, hrMenuVisible, managerAllows, phoneAllows, phoneHome, roleAllows, worksiteAllows } from '../shared/nav'
+import { getApps, hrMenuVisible, hrWorkVisible, managerAllows, phoneAllows, phoneHome, roleAllows, worksiteAllows } from '../shared/nav'
 
 const paths = (role: Parameters<typeof getApps>[0]) =>
   getApps(role).flatMap((a) => a.sections.flatMap((s) => s.items.map((i) => i.to)))
@@ -22,8 +22,6 @@ describe('getApps', () => {
       '/senior/attendance-requests',
       '/senior/holidays',
       '/senior/reports',
-      '/senior/hr/worksite',
-      '/senior/hr/rates',
       '/senior/hr/payroll',
       '/senior/notices',
       '/senior/chat',
@@ -47,7 +45,7 @@ describe('getApps', () => {
   // QA 2026-11-02 PARTNER-04 — 첫 화면이 근무지 목록이었다. 담당 근무지의 오늘 출결로 연다.
   it('수요처 계정은 근무지·근무표(읽기)·출퇴근 기록을 보고 첫 화면은 출퇴근 기록이다', () => {
     expect(getApps('worksite')[0]!.home).toBe('/senior/attendance')
-    expect(paths('worksite')).toEqual(['/senior/worksites', '/senior/roster', '/senior/attendance', '/senior/hr/worksite'])
+    expect(paths('worksite')).toEqual(['/senior/worksites', '/senior/roster', '/senior/attendance'])
   })
 
   it('대시보드·리포트는 master·담당자 메뉴에만 있다', () => {
@@ -218,32 +216,37 @@ describe('phoneHome', () => {
   })
 })
 
-// HR(2026-12-05, 기획서 정렬 2026-12-06) — 담당 화면은 담당자·수요처에게, 돈 화면(월 시급·월 급여)은 담당자에게만, 설정은 master 에게. 휴대폰 폭에서는 열지 않는다
+// HR(2026-12-05, 기획서 정렬 2026-12-06) — 새 메뉴는 「급여」의 개인별 월 급여(담당자에게만)와 설정(master)뿐이다.
+// 출결 확인·근무일 변경·월 시급은 기존 메뉴(출퇴근 기록·근무표·근무지·수요처) 안에 있다. 휴대폰 폭에서는 열지 않는다
 describe('HR 화면', () => {
-  const MONEY = ['/senior/hr/rates', '/senior/hr/payroll', '/senior/hr/payroll/person']
-  const HR = ['/senior/hr/worksite', '/senior/hr/rates', '/senior/hr/payroll', '/senior/hr/setup']
+  const MONEY = ['/senior/hr/payroll', '/senior/hr/payroll/person']
+  const HR = ['/senior/hr/payroll', '/senior/hr/setup']
 
-  it('master 메뉴에 HR 네 화면이 이 순서로 있다', () => {
+  it('master 메뉴의 「급여」 묶음에 개인별 월 급여·HR 설정이 이 순서로 있다', () => {
     expect(paths('master').filter((p) => p.startsWith('/senior/hr'))).toEqual(HR)
+    const section = getApps('master')[1]!.sections.find((s) => s.label === '급여')
+    expect(section?.items.map((i) => i.label)).toEqual(['개인별 월 급여', 'HR 설정'])
   })
 
-  it('담당자 메뉴에는 HR 근무지·월 시급·월 급여, 수요처 메뉴에는 HR 근무지만 있다', () => {
-    expect(paths('manager').filter((p) => p.startsWith('/senior/hr'))).toEqual([
-      '/senior/hr/worksite',
-      '/senior/hr/rates',
-      '/senior/hr/payroll',
-    ])
-    expect(paths('worksite').filter((p) => p.startsWith('/senior/hr'))).toEqual(['/senior/hr/worksite'])
+  it('담당자 메뉴에는 개인별 월 급여만, 수요처 메뉴에는 HR 메뉴가 없다', () => {
+    expect(paths('manager').filter((p) => p.startsWith('/senior/hr'))).toEqual(['/senior/hr/payroll'])
+    expect(paths('worksite').filter((p) => p.startsWith('/senior/hr'))).toEqual([])
   })
 
-  it('담당자는 HR 근무지와 돈 화면(개인 급여 상세 포함)에 들어가고, 설정은 막는다', () => {
-    expect(roleAllows('manager', '/senior/hr/worksite')).toBe(true)
+  it('옛 HR 근무지·현장별 월 시급 주소는 메뉴에도 가드에도 없다', () => {
+    for (const p of ['/senior/hr/worksite', '/senior/hr/rates']) {
+      expect(paths('master')).not.toContain(p)
+      expect(roleAllows('manager', p)).toBe(false)
+      expect(roleAllows('worksite', p)).toBe(false)
+    }
+  })
+
+  it('담당자는 개인별 월 급여(개인 급여 상세 포함)에 들어가고, 설정은 막는다', () => {
     for (const p of MONEY) expect(roleAllows('manager', p)).toBe(true)
-    for (const p of ['/senior/hr', '/senior/hr/setup', '/senior/hr/rates/x']) expect(roleAllows('manager', p)).toBe(false)
+    for (const p of ['/senior/hr', '/senior/hr/setup']) expect(roleAllows('manager', p)).toBe(false)
   })
 
-  it('수요처는 HR 근무지만 들어가고 돈 화면·설정은 막는다', () => {
-    expect(roleAllows('worksite', '/senior/hr/worksite')).toBe(true)
+  it('수요처는 개인별 월 급여·설정을 막는다', () => {
     for (const p of [...MONEY, '/senior/hr', '/senior/hr/setup']) expect(roleAllows('worksite', p)).toBe(false)
   })
 
@@ -260,34 +263,38 @@ describe('HR 화면', () => {
 describe('hrMenuVisible', () => {
   const op = [{ permission: 'operator' }]
   const pm = [{ permission: 'payroll_manager' }]
-  const WORKSITE = '/senior/hr/worksite'
-  const RATES = '/senior/hr/rates'
   const PAYROLL = '/senior/hr/payroll'
 
-  it('HR 근무지는 담당자·수요처가 근무지 담당 또는 급여 관리자 권한이 있을 때만 보인다', () => {
-    for (const role of ['manager', 'worksite'] as const) {
-      expect(hrMenuVisible(role, WORKSITE, op)).toBe(true)
-      expect(hrMenuVisible(role, WORKSITE, pm)).toBe(true)
-      expect(hrMenuVisible(role, WORKSITE, [])).toBe(false)
-      expect(hrMenuVisible(role, WORKSITE, null)).toBe(true)
-    }
-  })
-
-  it('월 시급·월 급여는 master 에게 늘, 담당자에게는 급여 관리자 권한이 있을 때만, 수요처에게는 안 보인다', () => {
-    for (const p of [RATES, PAYROLL]) {
-      expect(hrMenuVisible('master', p, [])).toBe(true)
-      expect(hrMenuVisible('manager', p, pm)).toBe(true)
-      expect(hrMenuVisible('manager', p, op)).toBe(false)
-      expect(hrMenuVisible('manager', p, [])).toBe(false)
-      expect(hrMenuVisible('manager', p, null)).toBe(true)
-      expect(hrMenuVisible('worksite', p, pm)).toBe(false)
-      expect(hrMenuVisible('worksite', p, null)).toBe(false)
-    }
+  it('개인별 월 급여는 master 에게 늘, 담당자에게는 급여 관리자 권한이 있을 때만, 수요처에게는 안 보인다', () => {
+    expect(hrMenuVisible('master', PAYROLL, [])).toBe(true)
+    expect(hrMenuVisible('manager', PAYROLL, pm)).toBe(true)
+    expect(hrMenuVisible('manager', PAYROLL, op)).toBe(false)
+    expect(hrMenuVisible('manager', PAYROLL, [])).toBe(false)
+    expect(hrMenuVisible('manager', PAYROLL, null)).toBe(true)
+    expect(hrMenuVisible('worksite', PAYROLL, pm)).toBe(false)
+    expect(hrMenuVisible('worksite', PAYROLL, null)).toBe(false)
   })
 
   it('다른 메뉴와 다른 롤은 건드리지 않는다', () => {
     expect(hrMenuVisible('manager', '/senior/roster', [])).toBe(true)
-    expect(hrMenuVisible('master', WORKSITE, [])).toBe(true)
-    expect(hrMenuVisible('org', WORKSITE, [])).toBe(true)
+    expect(hrMenuVisible('worksite', '/senior/attendance', [])).toBe(true)
+    expect(hrMenuVisible('org', PAYROLL, [])).toBe(true)
+  })
+})
+
+// 근무표 「근무일 변경」·출퇴근 기록 「출결 확인」 탭(R21) — 권한을 아직 모르면(null) 숨기지 않는다
+describe('hrWorkVisible', () => {
+  it('담당자·수요처는 근무지 담당 또는 급여 관리자 권한이 있을 때만 보인다', () => {
+    for (const role of ['manager', 'worksite'] as const) {
+      expect(hrWorkVisible(role, [{ permission: 'operator' }])).toBe(true)
+      expect(hrWorkVisible(role, [{ permission: 'payroll_manager' }])).toBe(true)
+      expect(hrWorkVisible(role, [])).toBe(false)
+      expect(hrWorkVisible(role, null)).toBe(true)
+    }
+  })
+
+  it('master 는 늘 보이고 기관 관리자는 보이지 않는다', () => {
+    expect(hrWorkVisible('master', [])).toBe(true)
+    expect(hrWorkVisible('org', null)).toBe(false)
   })
 })

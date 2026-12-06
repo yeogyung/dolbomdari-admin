@@ -1,4 +1,4 @@
-// 급여 관리자 기관의 HR 현장 고르기 — 기관마다 `rates` 를 한 번 읽어 모은다(개인별 월 급여 목록·개인 급여 상세)
+// 급여 관리자 기관의 HR 현장 고르기 — 기관마다 `rates` 를 한 번 읽어 모은다(개인별 월 급여·근무지 목록의 월 시급·HR 탭)
 import { ref } from 'vue'
 import type { Choice } from '~/utils/hr'
 
@@ -9,7 +9,8 @@ import type { Choice } from '~/utils/hr'
 export function useHrManagerSites() {
   const api = useHrApi()
   const hrAccess = useHrAccess()
-  const sites = ref<Choice[]>([])
+  /** 현장마다 기관을 든다 — 월 시급 창이 그 기관으로 `rates` 를 읽는다 */
+  const sites = ref<(Choice & { institutionId: string })[]>([])
   const error = ref('')
 
   /** 읽기 순번 — [다시 읽기]를 거듭 눌러 겹쳐도 마지막 읽기만 반영한다 */
@@ -17,7 +18,7 @@ export function useHrManagerSites() {
   async function load() {
     const current = ++sequence
     const institutions = institutionsWith(hrAccess.access.value ?? [], 'payroll_manager')
-    const found: Choice[] = []
+    const found: (Choice & { institutionId: string })[] = []
     const seen = new Set<string>()
     let failed = 0
     let message = ''
@@ -27,7 +28,11 @@ export function useHrManagerSites() {
           for (const w of await api.rates(inst.value, payrollMonth(todaySeoul()))) {
             if (seen.has(w.worksiteId)) continue
             seen.add(w.worksiteId)
-            found.push({ value: w.worksiteId, label: institutions.length > 1 ? `${w.worksiteName} · ${inst.label}` : w.worksiteName })
+            found.push({
+              value: w.worksiteId,
+              label: institutions.length > 1 ? `${w.worksiteName} · ${inst.label}` : w.worksiteName,
+              institutionId: inst.value,
+            })
           }
         } catch (e) {
           failed++

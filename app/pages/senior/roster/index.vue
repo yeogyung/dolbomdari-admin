@@ -29,6 +29,7 @@ import {
   viewOf,
   weekRange,
 } from '~/utils/roster'
+import { hrWorkVisible } from '#shared/nav'
 
 const api = useDboAdmin()
 const supabase = useSupabase()
@@ -37,7 +38,16 @@ const { me } = useAdminRole()
 useAdminHeader().setHeader('근무표')
 
 // 근무지·보기·기준 날은 주소에 담는다 — 다른 화면에 다녀와도 그대로다
-const lq = useListQuery({ worksite: '', view: 'week', at: '' })
+const lq = useListQuery({ worksite: '', view: 'week', at: '', tab: 'roster', hrWorksite: '', hrMonth: '' })
+/**
+ * 「근무일 변경」 탭 — 시니어 휴가 신청 승인·출근 중단(HR). HR 근무지 담당·급여 관리자가 본다(`hrWorkVisible`, 사용자 결정 2026-12-06).
+ * 탭·HR 현장·달은 주소에 둔다 — 개인별 월 급여의 이동 링크(`hrScheduleLink`)가 이리로 온다
+ */
+const tab = lq.tab
+const hrWorksite = lq.hrWorksite
+const hrMonth = lq.hrMonth
+const hrAccess = useHrAccess()
+const showSchedule = computed(() => tab.value === 'schedule' && !!me.value && hrWorkVisible(me.value.role, hrAccess.access.value))
 const worksiteId = lq.worksite
 const view = lq.view
 const anchor = computed(() => lq.at.value || todaySeoul())
@@ -443,6 +453,34 @@ async function removeAssign(row: RosterRow) {
 
 <template>
   <div class="space-y-4">
+    <!-- 편집 중에는 탭을 바꾸지 않는다 — 근무지·기간을 못 바꾸게 막는 것과 같다 -->
+    <div v-if="me && hrWorkVisible(me.role, hrAccess.access.value)" class="flex gap-2" role="tablist">
+      <AppButton
+        size="sm"
+        role="tab"
+        :aria-selected="!showSchedule"
+        :variant="!showSchedule ? 'solid' : 'outline'"
+        :color="!showSchedule ? 'primary' : 'neutral'"
+        @click="tab = 'roster'"
+      >
+        근무표
+      </AppButton>
+      <AppButton
+        size="sm"
+        role="tab"
+        :aria-selected="showSchedule"
+        :variant="showSchedule ? 'solid' : 'outline'"
+        :color="showSchedule ? 'primary' : 'neutral'"
+        :disabled="dirty"
+        @click="tab = 'schedule'"
+      >
+        근무일 변경
+      </AppButton>
+    </div>
+
+    <HrWorksiteMonth v-if="showSchedule" v-model:worksite="hrWorksite" v-model:month="hrMonth" kind="schedule" />
+
+    <template v-else>
     <div class="flex flex-wrap items-center gap-2">
       <div class="w-64">
         <SelectField v-model="worksiteId" :options="worksiteOptions" placeholder="근무지 선택" :disabled="dirty" />
@@ -596,5 +634,6 @@ async function removeAssign(row: RosterRow) {
         <AppButton size="sm" :loading="assignSaving" @click="submitAssign">저장</AppButton>
       </template>
     </AppModal>
+    </template>
   </div>
 </template>

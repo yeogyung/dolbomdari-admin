@@ -220,6 +220,23 @@ export function pickSite(sites: { value: string }[], wanted: string, partial: bo
   return sites[0]?.value ?? ''
 }
 
+// ── 기획서 위치로 옮긴 HR 일(2026-12-06) — 받는 화면이 같은 이름의 `useListQuery` 칸으로 읽는다
+
+/** 출결 확인 — 출퇴근 기록의 「출결 확인」 탭(기획서 「기존 출결 메뉴에서 현장·날짜 선택」) */
+export function hrAttendanceLink(worksiteId: string, month: string) {
+  return { path: '/senior/attendance', query: { tab: 'hr', hrWorksite: worksiteId, hrMonth: month } }
+}
+
+/** 근무일 변경 — 근무표의 「근무일 변경」 탭 */
+export function hrScheduleLink(worksiteId: string, month: string) {
+  return { path: '/senior/roster', query: { tab: 'schedule', hrWorksite: worksiteId, hrMonth: month } }
+}
+
+/** 현장별 월 시급 — 근무지·수요처 목록에서 연 그 현장의 월 시급 창(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) */
+export function hrRateLink(worksiteId: string, month: string) {
+  return { path: '/senior/worksites', query: { rate: worksiteId, rateMonth: month } }
+}
+
 // ── 권한으로 고를 것
 
 export type Choice = { label: string; value: string }

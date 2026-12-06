@@ -70,13 +70,10 @@ watch(keyText, () => {
 function toList() {
   return navigateTo({ path: '/senior/hr/payroll', query: { worksite: worksiteId.value, month: month.value } })
 }
-/** 시급 미설정을 풀 곳 — 이 달·이 현장의 시급 설정(다른 달에 넣으면 이 달은 계속 미설정이다) */
-const ratesLink = computed(() => ({ path: '/senior/hr/rates', query: { month: month.value, worksite: worksiteId.value } }))
-/** 처리 안 된 근무일 변경 신청을 처리할 곳 — 이 현장·달의 HR 근무지 「근무일 변경」 탭 */
-const scheduleLink = computed(() => ({
-  path: '/senior/hr/worksite',
-  query: { worksite: worksiteId.value, month: month.value, tab: 'schedule' },
-}))
+/** 시급 미설정을 풀 곳 — 근무지·수요처의 이 현장 월 시급 창, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
+const ratesLink = computed(() => hrRateLink(worksiteId.value, month.value))
+/** 처리 안 된 근무일 변경 신청을 처리할 곳 — 근무표의 「근무일 변경」 탭, 이 현장·달로 */
+const scheduleLink = computed(() => hrScheduleLink(worksiteId.value, month.value))
 
 /* ── 날짜별 근무시간 */
 const dayColumns: Column[] = [
@@ -173,7 +170,7 @@ onMounted(async () => {
         </p>
         <p v-if="person.pendingSchedule && !multi" role="status" class="text-sm text-accent">
           처리하지 않은 근무일 변경 신청이 이 달에 있어 확정할 수 없습니다.
-          <NuxtLink :to="scheduleLink" class="font-medium text-brand-500 hover:underline">HR 근무지 「근무일 변경」</NuxtLink>
+          <NuxtLink :to="scheduleLink" class="font-medium text-brand-500 hover:underline">근무표 「근무일 변경」</NuxtLink>
           에서 먼저 처리해 주세요.
         </p>
 

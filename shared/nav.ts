@@ -65,13 +65,11 @@ function jobsApp(): AppNav {
 export const ATTENDANCE_REQUESTS_PATH = '/senior/attendance-requests'
 
 /**
- * HR(근무·급여, 2026-12-05) — 근무지 담당 화면. 담당자·수요처에게 열고, HR 권한 행이 없으면 사이드바가 숨긴다(`AppSidebar`).
- * 권한은 둘이다 — 근무지 담당(operator)은 근무지 하나, 급여 관리자(payroll_manager)는 기관 전체(운영관리자·담당자만)다.
- * 돈 화면(현장별 월 시급·개인별 월 급여)은 급여 관리자 몫이라 담당자에게만 열고 수요처에는 막는다. 설정은 master 만 한다.
- * 주소가 서로의 앞부분이 아니게 둔다 — 활성 메뉴 판정이 앞부분 일치다
+ * HR(근무·급여, 2026-12-05). 권한은 둘이다 — 근무지 담당(operator)은 근무지 하나, 급여 관리자(payroll_manager)는 기관 전체(운영관리자·담당자만)다.
+ * 기획서대로(2026-12-06) 새 메뉴는 「급여」의 개인별 월 급여뿐이다. 출결 확인은 출퇴근 기록 탭, 근무일 변경은 근무표 탭,
+ * 현장별 월 시급은 근무지·수요처 목록의 [월 시급]으로 기존 메뉴 안에 있다. 개인별 월 급여는 급여 관리자 몫이라 담당자에게만 열고
+ * 수요처에는 막는다. 설정은 master 만 한다
  */
-export const HR_WORKSITE_PATH = '/senior/hr/worksite'
-export const HR_RATES_PATH = '/senior/hr/rates'
 export const HR_PAYROLL_PATH = '/senior/hr/payroll'
 
 // 시니어 출퇴근·채팅 앱 — dbo-admin API 연동
@@ -95,10 +93,8 @@ const seniorApp: AppNav = {
       ],
     },
     {
-      label: '근무·급여(HR)',
+      label: '급여',
       items: [
-        { label: 'HR 근무지', icon: 'i-lucide-calendar-clock', to: HR_WORKSITE_PATH },
-        { label: '현장별 월 시급', icon: 'i-lucide-banknote', to: HR_RATES_PATH },
         { label: '개인별 월 급여', icon: 'i-lucide-wallet', to: HR_PAYROLL_PATH },
         { label: 'HR 설정', icon: 'i-lucide-settings-2', to: '/senior/hr/setup' },
       ],
@@ -149,10 +145,10 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
     ]
   }
 
-  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서·HR 근무지·월 시급·월 급여
+  // 담당자(사회복지사) — 맡은 수요처의 대시보드·명부·근무지·근무표·출퇴근 기록·조정 요청·휴무 관리·리포트·공지·채팅·FAQ·AI 문서·월 급여
   if (role === 'manager') return [seniorOnly([...MANAGER_EXACT_PATHS, ...MANAGER_PATHS], '/senior/attendance')]
 
-  // 수요처 담당자 — 근무지·근무표(읽기만)·출퇴근 기록·HR 근무지. 첫 화면은 오늘 출결이다(QA 2026-11-02 PARTNER-04)
+  // 수요처 담당자 — 근무지·근무표(읽기만)·출퇴근 기록. 첫 화면은 오늘 출결이다(QA 2026-11-02 PARTNER-04)
   return [seniorOnly(WORKSITE_PATHS, '/senior/attendance')]
 }
 
@@ -179,9 +175,6 @@ const MANAGER_EXACT_PATHS = [
   '/senior/chat',
   '/senior/documents',
   '/senior/documents/new',
-  // HR 담당 화면(2026-12-05) — 권한은 서버가 HR 권한 행으로 판정한다
-  HR_WORKSITE_PATH,
-  HR_RATES_PATH,
 ]
 
 /** 연 화면 아래에서도 담당자에게 막는 주소 — 문자 실패 모아 보기는 전체 발송 기록이라 master 몫이다 */
@@ -200,7 +193,7 @@ export function managerAllows(path: string): boolean {
  * 「등록된 … 없습니다」 빈 화면으로 열렸다. 데이터는 서버가 막지만 화면이 이유 없이 비어 보인다.
  * 메뉴 순서가 곧 이 배열 순서다 — 시니어 앱 메뉴 정의 순서를 따른다.
  */
-const WORKSITE_PATHS = ['/senior/worksites', '/senior/roster', '/senior/attendance', HR_WORKSITE_PATH]
+const WORKSITE_PATHS = ['/senior/worksites', '/senior/roster', '/senior/attendance']
 
 /** 수요처 담당자가 이 경로에 들어갈 수 있는가 */
 export function worksiteAllows(path: string): boolean {
@@ -209,18 +202,25 @@ export function worksiteAllows(path: string): boolean {
 
 /**
  * 사이드바의 HR 메뉴를 이 롤·HR 권한 행으로 보일지(R21). `access` 가 null 이면 아직 모르거나 못 읽은 것이라 숨기지 않는다 —
- * 못 읽었다고 일을 막지 않는다(수요처의 돈 화면만 권한과 상관없이 늘 숨긴다. 가드가 막는다).
- * 담당자·수요처의 「HR 근무지」는 근무지 담당 또는 급여 관리자 행이 있을 때, 돈 화면은 담당자가 급여 관리자 행이 있을 때만 보인다.
- * master·기관 관리자는 메뉴 목록이 정한 그대로다
+ * 못 읽었다고 일을 막지 않는다(수요처의 개인별 월 급여만 권한과 상관없이 늘 숨긴다. 가드가 막는다).
+ * 개인별 월 급여는 담당자가 급여 관리자 행이 있을 때만 보인다. master·기관 관리자는 메뉴 목록이 정한 그대로다
  */
 export function hrMenuVisible(role: NavRole, to: string, access: { permission: string }[] | null): boolean {
-  const money = to === HR_RATES_PATH || to === HR_PAYROLL_PATH
-  if (money && role === 'worksite') return false
-  if (role !== 'manager' && role !== 'worksite') return true
-  if (access === null) return true
-  if (to === HR_WORKSITE_PATH) return access.some((a) => a.permission === 'operator' || a.permission === 'payroll_manager')
-  if (money) return access.some((a) => a.permission === 'payroll_manager')
-  return true
+  if (to !== HR_PAYROLL_PATH) return true
+  if (role === 'worksite') return false
+  if (role !== 'manager' || access === null) return true
+  return access.some((a) => a.permission === 'payroll_manager')
+}
+
+/**
+ * 근무표의 「근무일 변경」·출퇴근 기록의 「출결 확인」 탭을 보일지(R21). 담당자·수요처는 근무지 담당 또는 급여 관리자 행이
+ * 있을 때만이다. master 는 늘 보인다(권한 행이 없으면 탭 안에서 「HR 설정」을 안내한다). 권한을 아직 모르거나 못 읽었으면(null)
+ * 보인다 — 못 읽었다고 일을 막지 않는다
+ */
+export function hrWorkVisible(role: NavRole, access: { permission: string }[] | null): boolean {
+  if (role === 'master') return true
+  if (role !== 'manager' && role !== 'worksite') return false
+  return access === null || access.some((a) => a.permission === 'operator' || a.permission === 'payroll_manager')
 }
 
 /**

@@ -96,13 +96,14 @@ watch([worksiteId, month], () => {
   load()
 })
 
-/** 출결 보완 필요의 이동처 — 확인할 근무 없이 처리 안 된 근무일 변경만 막고 있으면 「근무일 변경」 탭으로 */
+/** 출결 보완 필요의 이동처 — 출퇴근 기록의 「출결 확인」 탭. 확인할 근무 없이 처리 안 된 근무일 변경만 막고 있으면 근무표의 「근무일 변경」 탭으로 */
 function attendanceLink(r: HrPayrollRow) {
-  const tab = r.checkCount === 0 && r.pendingSchedule ? 'schedule' : 'attendance'
-  return { path: '/senior/hr/worksite', query: { worksite: worksiteId.value, month: month.value, tab } }
+  return r.checkCount === 0 && r.pendingSchedule
+    ? hrScheduleLink(worksiteId.value, month.value)
+    : hrAttendanceLink(worksiteId.value, month.value)
 }
-/** 시급 미설정의 이동처 — 이 달·이 현장의 시급 설정(다른 달에 넣으면 이 달은 계속 미설정이다) */
-const ratesLink = computed(() => ({ path: '/senior/hr/rates', query: { month: month.value, worksite: worksiteId.value } }))
+/** 시급 미설정의 이동처 — 근무지·수요처의 이 현장 월 시급 창, 이 달로(다른 달에 넣으면 이 달은 계속 미설정이다) */
+const ratesLink = computed(() => hrRateLink(worksiteId.value, month.value))
 function personLink(r: HrPayrollRow) {
   return { path: '/senior/hr/payroll/person', query: { worksite: worksiteId.value, directory: r.directoryId, month: month.value } }
 }
