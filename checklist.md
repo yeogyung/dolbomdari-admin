@@ -452,7 +452,8 @@ PDF·PNG(여러 장은 세로로 이어 붙인 한 장)로 저장한다. 공개 
 - [x] 브라우저 확인 — 운영 연결 3100(메뉴·탭·빈 상태)과 가짜 Supabase 3200(급여 관리자 [월 시급] 창 저장·달 바꾸기·닫기, 개인별 월 급여의 세 링크, 수요처 탭, 휴대폰 폭에서 출결 확인 탭 숨김)
 - [x] 리뷰 에이전트(code-reviewer) — 1건(휴대폰 폭 규칙) 반영, 참고 2건 중 월 시급 창 저장 중 닫기 막음. 커밋
 - [x] develop·main push (2026-12-07 01:53, `e29e88a`) — Vercel Production 배포는 성공
-- [ ] **실제 운영 주소 `admin.carebridges.kr` 은 Netlify 라 이 push 로 바뀌지 않는다.** Vercel 은 Supabase env 가 없어 500. 배포 경로를 사용자와 정한다
+- [x] **실제 운영 주소 `admin.carebridges.kr` 은 Netlify 라 이 push 로 바뀌지 않는다.** Vercel 은 Supabase env 가 없어 500. 배포 경로를 사용자와 정한다 → 2026-12-07 15:4x 사이트 주인 계정으로 Netlify CLI 로그인 후 `f0b300d` 를 운영 배포(아래 노트)
+- [x] develop·main push (2026-12-07 02:49, `f0b300d` 월 시급 상세 이동) — Vercel 빌드 성공. 그러나 Vercel 은 `supabaseUrl` 이 비어 로그인이 안 되고, `admin.carebridges.kr`(Netlify)은 그대로다
 
 ## 월 시급을 근무지 상세로 옮기기 · HR 설정 시급 칸 (2026-12-07)
 
@@ -469,3 +470,18 @@ PDF·PNG(여러 장은 세로로 이어 붙인 한 장)로 저장한다. 공개 
 - [x] vitest 772 · vue-tsc(기준 16) · 3100 브라우저 확인(master) · 가짜 Supabase 3200(담당자 · master 까닭 줄 · 권한 조회 실패 · 저장 중 이탈)
 - [x] 리뷰 에이전트(code-reviewer) — 권한 조회 실패를 권한 없음으로 본 것, 저장 중 이탈 막기가 사라진 것 반영
 - [x] 커밋
+
+## 한 근무지에 수요처 담당자 여러 명 (2026-12-07, QA 438행)
+
+브랜치: `fix/worksite-contacts`(main f0b300d 위). 서버 짝: dolbomdari-server `fix/worksite-contacts` — 목록 응답 `contacts`.
+설계: 서버 `docs/superpowers/specs/2026-12-07-worksite-contacts-design.md`(사용자 선택 1 — 명부 기준으로 보여 주기)
+
+- [x] `worksiteContactNames`(서버 `contacts` → 없으면 옛 `manager` 한 명) (verify: `worksite-staff.test.ts`)
+- [x] 「수요처 담당자 미지정」 필터를 `contacts` 기준으로 (verify: `worksiteList.test.ts`)
+- [x] 근무지 목록 칸·엑셀, 등록·수정 창의 선택 칸 → 읽기 전용 이름·「명부 상세의 담당 수요처」 안내, 저장 요청에서 `managerDirectoryId` 뺌
+- [x] 근무지 상세 이름 전원
+- [x] 명부 상세 「표시가 이 사람으로 바뀝니다」 확인 창 제거
+- [x] vitest 776 · `nuxt build` · 가짜 Supabase + 빌드본 3200(목록·수정 창·등록 창·상세·미지정 필터)
+- [x] 리뷰 에이전트(code-reviewer) — 중요 결함 없음
+- [x] 커밋
+- [ ] 배포(서버 dbo-admin 먼저, 다음 어드민 Netlify)는 사용자 확인 뒤

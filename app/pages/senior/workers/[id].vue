@@ -141,8 +141,8 @@ async function saveManaged() {
 }
 
 /*
- * 담당 수요처 — 수요처 담당자(role=worksite)만. 1곳을 맡는다. 서버가 권한 칸(명부 worksite_id)과
- * 근무지의 「수요처 담당자」 표시(manager_directory_id)를 함께 맞춘다. 근무지 담당자(사회복지사)와 다르다.
+ * 담당 수요처 — 수요처 담당자(role=worksite)만. 1곳을 맡는다. 권한 칸(명부 worksite_id)에 저장되고, 근무지 화면의
+ * 「수요처 담당자」도 이 칸으로 전원을 보여 준다 — 한 근무지에 여러 명이 될 수 있다(QA 438). 근무지 담당자(사회복지사)와 다르다.
  */
 const contactWorksite = computed(
   () => worksites.value.find((w) => w.id === entry.value?.worksite_id) ?? null,
@@ -161,14 +161,6 @@ async function saveContact() {
     toast.add({ title: '담당 수요처를 선택해 주세요.', color: 'warning' })
     return
   }
-  // 근무지의 수요처 담당자 표시는 한 사람이다 — 다른 사람이 표시돼 있으면 바뀐다고 알린다
-  const target = worksites.value.find((w) => w.id === contactDraft.value)
-  if (
-    target?.manager_directory_id &&
-    target.manager_directory_id !== id.value &&
-    !confirm(`${target.name} 의 수요처 담당자 표시가 이 사람으로 바뀝니다. 계속하시겠습니까?`)
-  )
-    return
   contactSaving.value = true
   try {
     await api.setContactWorksite(id.value, contactDraft.value)

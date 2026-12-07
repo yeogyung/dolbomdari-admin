@@ -131,7 +131,10 @@ export interface Worksite {
   address: string | null
   region_code: string | null
   status: LifeStatus
-  /** 수요처 담당자(role=worksite). 지정·표시용 — 권한은 명부의 worksite_id 가 정한다 */
+  /**
+   * 옛 수요처 담당자 표시 칸(한 명). 권한은 명부의 worksite_id 가 정한다 — 화면은 `contacts` 를 쓰고,
+   * 옛 서버라 그 칸이 없을 때만 이 칸으로 대신한다(QA 438)
+   */
   manager_directory_id: string | null
   /** 근무지 담당자(role=manager, 사회복지사). 앱·어드민 담당자 범위의 기준 */
   care_manager_directory_id: string | null
@@ -141,6 +144,11 @@ export interface Worksite {
    */
   manager?: { id: string; name: string | null } | null
   care_manager?: { id: string; name: string | null } | null
+  /**
+   * 수요처 담당자 전원(서버 2026-12-07, QA 438) — 이 근무지를 명부 근무지로 가진 활성 수요처 계정, 이름순.
+   * 권한과 같은 기준이다. 목록 응답에만 있고, 옛 서버거나 서버가 못 읽었으면 칸이 없다
+   */
+  contacts?: { id: string; name: string | null }[]
   qr_token: string | null
   /** 활동 중 시니어 가운데 지금 유효한 배정이 있는 사람 수. 목록 응답에만 있다(QA 2026-10-14 17번) */
   senior_count?: number

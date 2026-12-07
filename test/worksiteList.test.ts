@@ -55,6 +55,17 @@ describe('filterWorksiteList', () => {
     expect(ids(filterWorksiteList(named, { ...NONE, q: ' 동방 ' }))).toEqual(['x'])
     expect(ids(filterWorksiteList(named, { ...NONE, q: 'test' }))).toEqual(['y'])
   })
+  // QA 438 — 서버가 싣는 수요처 담당자 전원(contacts)으로 가린다. 옛 서버(칸 없음)면 예전 한 칸으로
+  it('수요처 담당자 미지정은 contacts 가 비었는지로 가리고, 칸이 없으면 예전 표시 칸을 본다', () => {
+    const one = [{ id: 'x', name: '안석우' }]
+    const sites = [
+      { ...site('g', { manager_directory_id: 'm' }), contacts: [] },
+      { ...site('h', { manager_directory_id: null }), contacts: one },
+      site('i', { manager_directory_id: null }),
+      site('j'),
+    ]
+    expect(ids(filterWorksiteList(sites, { ...NONE, contact: 'none' }))).toEqual(['g', 'i'])
+  })
   it('조건은 함께 걸린다', () => {
     const both = [...rows, site('f', { care_manager_directory_id: null, manager_directory_id: null })]
     expect(ids(filterWorksiteList(both, { ...NONE, care: 'none', contact: 'none' }))).toEqual(['f'])

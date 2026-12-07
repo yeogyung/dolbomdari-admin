@@ -68,14 +68,15 @@ watch(total, (t) => {
 const programs = ref<Program[]>([])
 /** 근무지 담당자 후보(role=manager, 사회복지사) */
 const managers = ref<DirectoryEntry[]>([])
-/** 수요처 담당자 후보(role=worksite, 수요처 계정) */
+/** 수요처 계정(role=worksite) 명부 — 서버가 수요처 담당자 이름을 못 실었을 때 이름을 찾는다 */
 const contacts = ref<DirectoryEntry[]>([])
 
 const programName = (pid: string | null) =>
   pid ? (programs.value.find((p) => p.id === pid)?.name ?? pid) : '—'
 /* 담당자 이름은 목록 응답의 이름 칸을 먼저 쓴다 — 수요처 계정은 명부(managers·contacts)를 받지 못한다 */
 const careManagerName = (w: Worksite) => worksiteStaffName(w.care_manager, managers.value, w.care_manager_directory_id)
-const contactName = (w: Worksite) => worksiteStaffName(w.manager, contacts.value, w.manager_directory_id)
+/** 수요처 담당자 전원(QA 438) — 서버가 명부 근무지(권한 칸) 기준으로 싣는다. 쉼표로 잇고 없으면 '—' */
+const contactNames = (w: Worksite) => worksiteContactNames(w, contacts.value).join(', ')
 
 const columns: Column[] = [
   { key: 'name', label: '근무지', sortable: true, strong: true },
@@ -83,7 +84,7 @@ const columns: Column[] = [
   { key: 'address', label: '주소' },
   // 근무지 담당자(사회복지사, role=manager) — 이 근무지에 배정된 시니어를 앱·어드민에서 관리한다.
   { key: 'care_manager_directory_id', label: '근무지 담당자' },
-  // 수요처 담당자(role=worksite) — 근무지 쪽 출석 담당. 지정·표시용이고 권한은 명부의 worksite_id 다.
+  // 수요처 담당자(role=worksite) — 근무지 쪽 출석 담당. 명부의 담당 수요처(worksite_id)가 이 근무지인 사람 전원(QA 438).
   { key: 'manager_directory_id', label: '수요처 담당자' },
   // 누르면 같은 기준(활동 중 시니어·지금 유효한 배정)으로 거른 명부로 간다
   { key: 'senior_count', label: '배정 인원', align: 'right', sortable: true },
@@ -192,7 +193,7 @@ async function exportExcel() {
       program: w.program_id ? programName(w.program_id) : '',
       address: w.address ?? '',
       care_manager: w.care_manager_directory_id ? careManagerName(w) : '',
-      contact: w.manager_directory_id ? contactName(w) : '',
+      contact: contactNames(w),
       status: lifeStatusLabel(w.status),
       qr: w.qr_token ? '발급됨' : '없음',
     }))
@@ -213,7 +214,6 @@ const form = ref({
   programId: null as string | null,
   address: '',
   regionCode: '',
-  managerDirectoryId: null as string | null,
   careManagerDirectoryId: null as string | null,
   status: 'active' as LifeStatus,
   autoCheckout: false,
@@ -227,7 +227,6 @@ function openForm(row?: Worksite) {
         programId: row.program_id,
         address: row.address ?? '',
         regionCode: row.region_code ?? '',
-        managerDirectoryId: row.manager_directory_id,
         careManagerDirectoryId: row.care_manager_directory_id,
         status: row.status,
         autoCheckout: row.auto_checkout === true,
@@ -237,7 +236,6 @@ function openForm(row?: Worksite) {
         programId: null,
         address: '',
         regionCode: '',
-        managerDirectoryId: null,
         careManagerDirectoryId: null,
         status: 'active',
         autoCheckout: false,
@@ -275,7 +273,6 @@ async function submitForm() {
       programId: form.value.programId,
       address: form.value.address.trim() || null,
       regionCode: form.value.regionCode.trim() || null,
-      managerDirectoryId: form.value.managerDirectoryId,
       careManagerDirectoryId: form.value.careManagerDirectoryId,
       autoCheckout: form.value.autoCheckout,
     }
@@ -457,7 +454,7 @@ onMounted(() => {
         {{ careManagerName(row as Worksite) }}
       </template>
       <template #cell-manager_directory_id="{ row }">
-        {{ contactName(row as Worksite) }}
+        {{ contactNames(row as Worksite) || '—' }}
       </template>
       <!-- 링크는 운영관리자만 — 담당자 명부(`ManagerWorkerList`)는 근무지 쿼리를 읽지 않는다. 서버가 세다 실패하면 칸이 없어 「—」 -->
       <template #cell-senior_count="{ row }">
@@ -544,12 +541,14 @@ onMounted(() => {
             placeholder="근무지 담당자 선택(선택)"
           />
         </FormField>
-        <FormField label="수요처 담당자" hint="근무지 쪽 출석 담당자(수요처 계정)입니다.">
-          <SelectField
-            v-model="form.managerDirectoryId"
-            :options="contacts.map((m) => ({ label: m.phone ? `${m.name} (${fmtPhone(m.phone)})` : m.name, value: m.id }))"
-            placeholder="수요처 담당자 선택(선택)"
-          />
+        <!-- QA 438 — 여기서 고르지 않는다. 출결을 보는 권한이 명부의 담당 수요처에 있어 거기서 지정해야 화면과 권한이 같다 -->
+        <FormField
+          label="수요처 담당자"
+          hint="근무지 쪽 출석 담당자(수요처 계정)입니다. 명부에서 그 사람의 상세를 열어 「담당 수요처」로 이 근무지를 지정하면 여기에 나옵니다. 여러 명을 둘 수 있습니다."
+        >
+          <p class="text-[15px] text-ink">
+            {{ editing ? contactNames(editing) || '아직 없습니다' : '근무지를 등록한 뒤 지정합니다' }}
+          </p>
         </FormField>
         <!-- QA 412 · 결정 D48. 끝나는 곳에 QR 이 없는 근무지(찾아가는도시락 등) -->
         <FormField

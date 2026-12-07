@@ -182,7 +182,7 @@ onMounted(load)
             </div>
             <div>
               <dt class="text-[13px] font-semibold text-muted">수요처 담당자</dt>
-              <dd class="mt-1 text-[15px] text-ink">{{ personName(worksite.manager_directory_id) }}</dd>
+              <dd class="mt-1 text-[15px] text-ink">{{ worksiteContactNames(worksite, people).join(', ') || '—' }}</dd>
             </div>
           </template>
         </dl>

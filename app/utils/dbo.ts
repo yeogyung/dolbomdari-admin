@@ -265,6 +265,23 @@ export function worksiteStaffName(
 }
 
 /**
+ * 근무지의 수요처 담당자 이름들(QA 438). 서버(2026-12-07)가 목록에 싣는 `contacts` — 그 근무지를 명부 근무지(권한 칸)로
+ * 가진 활성 수요처 계정 전원 — 를 그 순서대로 쓴다. 이름이 비면 명부 목록에서 찾고, 거기도 없으면 id 다.
+ * 칸이 없으면(옛 서버·서버가 못 읽음) 예전 표시 칸(`manager_directory_id`) 한 명으로 대신한다.
+ */
+export function worksiteContactNames(
+  w: {
+    contacts?: { id: string; name: string | null }[]
+    manager?: { name: string | null } | null
+    manager_directory_id: string | null
+  },
+  list: { id: string; name: string }[],
+): string[] {
+  if (w.contacts) return w.contacts.map((c) => worksiteStaffName(c, list, c.id))
+  return w.manager_directory_id ? [worksiteStaffName(w.manager, list, w.manager_directory_id)] : []
+}
+
+/**
  * 기록 수정 버튼을 낼지.
  *
  * - **수요처 담당자는 고칠 수 없다**(QA 2026-11-02 PARTNER-01, 시안 W10 「수요처는 기록을 수정할 수

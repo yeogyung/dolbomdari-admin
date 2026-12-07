@@ -4,7 +4,13 @@ import type { SortDir } from './sortToggle'
 
 type Row = Pick<
   Worksite,
-  'name' | 'program_id' | 'status' | 'manager_directory_id' | 'care_manager_directory_id' | 'senior_count'
+  | 'name'
+  | 'program_id'
+  | 'status'
+  | 'manager_directory_id'
+  | 'contacts'
+  | 'care_manager_directory_id'
+  | 'senior_count'
 >
 
 export type WorksiteListFilter = {
@@ -14,7 +20,10 @@ export type WorksiteListFilter = {
   program: string
   /** 'none' — 근무지 담당자(사회복지사, `care_manager_directory_id`)를 지정하지 않은 곳만 */
   care: string
-  /** 'none' — 수요처 담당자(수요처 계정, `manager_directory_id`)를 지정하지 않은 곳만 */
+  /**
+   * 'none' — 수요처 담당자(수요처 계정)가 없는 곳만. 서버가 싣는 전원(`contacts`, QA 438)으로 보고,
+   * 칸이 없으면(옛 서버) 예전 표시 칸(`manager_directory_id`)을 본다
+   */
   contact: string
   /** '0' — 배정 인원 0명인 곳만. 서버가 인원을 세지 못한 곳(`senior_count` 없음)은 0명으로 단정하지 않고 뺀다 */
   seniors: string
@@ -29,7 +38,7 @@ export function filterWorksiteList<T extends Row>(rows: T[], f: WorksiteListFilt
       (!needle || w.name.toLowerCase().includes(needle)) &&
       (!f.program || w.program_id === f.program) &&
       (f.care !== 'none' || !w.care_manager_directory_id) &&
-      (f.contact !== 'none' || !w.manager_directory_id) &&
+      (f.contact !== 'none' || !(w.contacts ? w.contacts.length : w.manager_directory_id)) &&
       (f.seniors !== '0' || w.senior_count === 0) &&
       (!f.status || w.status === f.status),
   )
