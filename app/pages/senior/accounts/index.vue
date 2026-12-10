@@ -42,7 +42,7 @@ const worksiteOptions = computed(() => [
 
 const columns: Column[] = [
   { key: 'name', label: '이름', strong: true },
-  { key: 'email', label: '이메일' },
+  { key: 'phone', label: '전화번호' },
   { key: 'role', label: '권한' },
   { key: 'worksite_id', label: '담당 근무지' },
   { key: 'status', label: '상태' },
@@ -78,7 +78,7 @@ async function loadWorksites() {
 /* 엑셀 — 목록을 전량 받으므로 화면의 행(지금 거른 결과)을 그대로 내보낸다 */
 const EXCEL_COLUMNS: ExcelColumn[] = [
   { key: 'name', label: '이름' },
-  { key: 'email', label: '이메일' },
+  { key: 'phone', label: '전화번호' },
   { key: 'role', label: '권한' },
   { key: 'worksite', label: '담당 근무지' },
   { key: 'status', label: '상태' },
@@ -96,7 +96,7 @@ async function exportExcel() {
   try {
     const data = rows.value.map((r) => ({
       name: r.name,
-      email: r.email ?? '',
+      phone: r.phone ? fmtPhone(r.phone) : (r.email ?? ''),
       role: ROLE_LABELS[r.role] ?? r.role,
       worksite: r.worksite_id ? worksiteName(r.worksite_id) : '',
       status: lifeStatusLabel(r.status),
@@ -108,13 +108,12 @@ async function exportExcel() {
   }
 }
 
-/* 신규 발급 */
+/* 신규 발급 — 어드민 로그인은 전화번호 문자 인증이라 번호를 명부에 올린다. 번호 형식은 서버가 명부 등록과 같은 규칙으로 본다 */
 const createOpen = ref(false)
 const saving = ref(false)
 const createForm = ref({
   name: '',
-  email: '',
-  password: '',
+  phone: '',
   role: 'worksite' as AdminRole,
   worksiteId: null as string | null,
 })
@@ -122,14 +121,14 @@ const createForm = ref({
 const needsWorksite = computed(() => createForm.value.role === 'worksite')
 
 function openCreate() {
-  createForm.value = { name: '', email: '', password: '', role: 'worksite', worksiteId: null }
+  createForm.value = { name: '', phone: '', role: 'worksite', worksiteId: null }
   createOpen.value = true
 }
 
 async function submitCreate() {
   const f = createForm.value
-  if (!f.name.trim() || !f.email.trim() || f.password.length < 8) {
-    toast.add({ title: '이름·이메일·비밀번호(8자 이상)를 확인해 주세요.', color: 'warning' })
+  if (!f.name.trim() || !f.phone.trim()) {
+    toast.add({ title: '이름과 전화번호를 입력해 주세요.', color: 'warning' })
     return
   }
   if (needsWorksite.value && !f.worksiteId) {
@@ -140,8 +139,7 @@ async function submitCreate() {
   try {
     await api.createAccount({
       name: f.name.trim(),
-      email: f.email.trim(),
-      password: f.password,
+      phone: f.phone.trim(),
       role: f.role,
       worksiteId: needsWorksite.value ? f.worksiteId : null,
     })
@@ -155,7 +153,7 @@ async function submitCreate() {
   }
 }
 
-/* 수정 — 이메일·권한은 바꿀 수 없다 */
+/* 수정 — 전화번호·권한은 바꿀 수 없다 */
 const editOpen = ref(false)
 const editing = ref<AdminAccount | null>(null)
 const editForm = ref({
@@ -258,8 +256,8 @@ onMounted(() => {
         <span class="text-sm text-muted tabular-nums">전체 {{ all.length }}개</span>
       </template>
 
-      <template #cell-email="{ row }">
-        <span class="text-muted">{{ row.email || '—' }}</span>
+      <template #cell-phone="{ row }">
+        <span class="text-muted">{{ row.phone ? fmtPhone(row.phone) : (row.email || '—') }}</span>
       </template>
       <template #cell-role="{ row }">
         <Tag>{{ ROLE_LABELS[row.role] ?? row.role }}</Tag>
@@ -300,11 +298,8 @@ onMounted(() => {
         <FormField label="이름" required>
           <TextField v-model="createForm.name" placeholder="담당자 이름" />
         </FormField>
-        <FormField label="이메일" required hint="이 이메일과 비밀번호로 어드민에 로그인합니다.">
-          <TextField v-model="createForm.email" type="email" placeholder="name@example.com" />
-        </FormField>
-        <FormField label="비밀번호" required hint="8자 이상">
-          <TextField v-model="createForm.password" type="password" />
+        <FormField label="전화번호" required hint="이 번호로 문자 인증번호를 받아 어드민에 로그인합니다.">
+          <TextField v-model="createForm.phone" type="tel" placeholder="010-1234-5678" />
         </FormField>
         <FormField label="권한" required>
           <SelectField
@@ -339,8 +334,8 @@ onMounted(() => {
     <!-- 수정 -->
     <AppModal v-model:open="editOpen" title="계정 수정">
       <div v-if="editing" class="space-y-4">
-        <FormField label="이메일" hint="이메일과 권한은 바꿀 수 없습니다.">
-          <TextField :model-value="editing.email ?? '—'" readonly />
+        <FormField label="전화번호" hint="전화번호와 권한은 바꿀 수 없습니다.">
+          <TextField :model-value="editing.phone ? fmtPhone(editing.phone) : (editing.email ?? '—')" readonly />
         </FormField>
         <FormField label="이름" required>
           <TextField v-model="editForm.name" />
