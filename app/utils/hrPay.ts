@@ -1,6 +1,6 @@
 // HR 사람별 급여 유틸 — 급여 상태 문구·색, 기본급 미리 계산, 지급·공제 항목 입력 검사, 확정 조건과 서버에 보낼 기대값
 import type { HrPayItem, HrPayState, HrPersonMonth } from '~/types/hr'
-import { HR_ERROR_TEXT, minutesText, monthEnd, parseWonText, won } from './hr'
+import { HR_ERROR_TEXT, minutesText, monthEnd, monthLabel, parseWonText, won } from './hr'
 
 export const PAY_STATE_LABELS: Record<HrPersonMonth['state'], string> = {
   multi_worksite: '여러 현장 · 기관 별도 정산',
@@ -112,6 +112,51 @@ export function confirmExpected(p: HrPersonMonth): {
     itemIds: p.items.map((i) => i.id).sort(),
     noItems: p.noItems,
   }
+}
+
+/**
+ * 확정·명세서 게시(교체) 직전의 마지막 확인창(HR QA 2026-12-14 26행). 확정은 되돌릴 수 없고 누르는 즉시 시니어 앱에
+ * 공개·알림이 가므로, 체크박스와 별도로 무엇을 누구에게 공개하는지 한 번 더 보인다. 금액은 지금 계산 값이다 —
+ * 서버가 같은 값을 다시 계산해 확정본으로 고정한다(다르면 `hr_stale_payroll`)
+ */
+export function confirmAsk(
+  p: HrPersonMonth,
+  f: { payDate: string; reason: string },
+  who: { name: string; worksiteName: string; month: string },
+): { title: string; lines: { label: string; value: string }[]; notes: string[]; action: string } {
+  const lines = [
+    { label: '대상', value: `${who.name} · ${who.worksiteName || '—'}` },
+    { label: '급여월', value: monthLabel(who.month) },
+    { label: '실수령액', value: won(p.netWon) },
+    { label: '지급일', value: f.payDate.replaceAll('-', '.') },
+  ]
+  if (!p.confirmation) {
+    return {
+      title: '급여를 확정하고 명세서를 게시할까요?',
+      lines,
+      notes: [
+        '확정하면 시니어 앱 「내 급여」에 금액과 명세서가 바로 보이고 알림이 갑니다.',
+        '확정본은 지울 수 없습니다. 고칠 때는 새 판으로 교체합니다.',
+      ],
+      action: '확정·명세서 게시',
+    }
+  }
+  return {
+    title: '확정본을 교체할까요?',
+    lines: [...lines, { label: '교체 사유', value: f.reason.trim() }],
+    notes: [
+      '교체하면 시니어 앱 「내 급여」에 새 금액과 명세서가 보이고 알림이 다시 갑니다.',
+      `지금 확정본(${p.confirmation.revision}판)은 지워지지 않고 확정 이력에 남습니다.`,
+    ],
+    action: '확정본 교체',
+  }
+}
+
+/** 확정 완료 안내(HR QA 2026-12-14 29행) — 교체도 첫 확정과 같은 문구라 교체된 건지 헷갈렸다 */
+export function confirmDoneText(name: string, month: string, replaced: boolean): string {
+  return replaced
+    ? `${name} ${monthLabel(month)} 확정본을 교체했습니다. 시니어 앱 「내 급여」에 새 명세서가 보입니다.`
+    : `${name} ${monthLabel(month)} 급여를 확정하고 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.`
 }
 
 /** 계산 값이 바뀌면 달라지는 문자열 — 「근무·금액·명세서 확인 완료」 체크를 풀 때 본다 */

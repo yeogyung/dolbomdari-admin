@@ -40,6 +40,8 @@ import {
   basePay,
   basePayLine,
   canConfirm,
+  confirmAsk,
+  confirmDoneText,
   confirmExpected,
   confirmKey,
   expectedPayText,
@@ -574,5 +576,47 @@ describe('급여 목록·상세 표기', () => {
     const two = { confirmation: { ...confirmation, id: 'c2', revision: 2 }, confirmations: [{ id: 'c2' }, { id: 'c1' }] }
     expect(isNewConfirmation('c1', two)).toBe(false)
     expect(isNewConfirmation('c3', two)).toBe(true)
+  })
+})
+
+// HR QA 2026-12-14 26·29행 — 확정은 되돌릴 수 없어 마지막 확인창을 거치고, 교체는 완료 문구를 가른다
+describe('확정 마지막 확인과 완료 문구', () => {
+  const who = { name: '정미숙', worksiteName: '예시 식당', month: '2026-11' }
+
+  it('첫 확정 — 대상·급여월·실수령액·지급일을 보이고 앱 공개·알림을 알린다', () => {
+    const ask = confirmAsk(month(), { payDate: '2026-12-15', reason: '' }, who)
+    expect(ask.title).toBe('급여를 확정하고 명세서를 게시할까요?')
+    expect(ask.lines).toEqual([
+      { label: '대상', value: '정미숙 · 예시 식당' },
+      { label: '급여월', value: '2026년 11월' },
+      { label: '실수령액', value: '730,000원' },
+      { label: '지급일', value: '2026.12.15' },
+    ])
+    expect(ask.notes.join(' ')).toContain('알림')
+    expect(ask.notes.join(' ')).toContain('지울 수 없')
+    expect(ask.action).toBe('확정·명세서 게시')
+  })
+
+  it('확정본 교체 — 교체 사유를 보이고 지금 판이 이력에 남는다고 알린다', () => {
+    const confirmation = { id: 'c2', revision: 2, netWon: 700000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
+    const ask = confirmAsk(
+      month({ state: 'changed_after_confirm', confirmation }),
+      { payDate: '2026-12-15', reason: ' 시급 정정 ' },
+      who,
+    )
+    expect(ask.title).toBe('확정본을 교체할까요?')
+    expect(ask.lines).toContainEqual({ label: '실수령액', value: '730,000원' })
+    expect(ask.lines).toContainEqual({ label: '교체 사유', value: '시급 정정' })
+    expect(ask.notes.join(' ')).toContain('2판')
+    expect(ask.action).toBe('확정본 교체')
+  })
+
+  it('완료 문구 — 첫 확정과 교체를 가른다', () => {
+    expect(confirmDoneText('정미숙', '2026-11', false)).toBe(
+      '정미숙 2026년 11월 급여를 확정하고 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.',
+    )
+    expect(confirmDoneText('정미숙', '2026-11', true)).toBe(
+      '정미숙 2026년 11월 확정본을 교체했습니다. 시니어 앱 「내 급여」에 새 명세서가 보입니다.',
+    )
   })
 })

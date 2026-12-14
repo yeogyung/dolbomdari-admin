@@ -132,13 +132,9 @@ watch(
   },
 )
 
-async function submit() {
-  if (busy.value || props.disabled || props.locked) return
-  // 누를 때의 사람 값 — 응답이 이 값이 알던 판이면 새 판이 아니다(`isNewConfirmation`)
-  const p = props.person
+/** 누르기 전 검사. 통과하면 보낼 명세서 파일, 막히면 null(이유는 `error`) */
+function checkForm(): File | null {
   const f = form.value
-  notice.value = ''
-  lostFrom = null
   error.value = blocked.value ?? ''
   if (!error.value && f.payDate < firstDay.value) error.value = HR_ERROR_TEXT.hr_invalid_pay_date!
   if (!error.value && hasConfirmation.value && f.reason.trim().length > CORRECTION_REASON_MAX) {
@@ -146,7 +142,40 @@ async function submit() {
   }
   const file = f.file
   if (!error.value && file) error.value = statementFileError(file) ?? ''
-  if (error.value || !file) return
+  return error.value || !file ? null : file
+}
+
+/**
+ * 마지막 확인창(HR QA 2026-12-14 26행). 확정은 되돌릴 수 없고 누르는 즉시 시니어 앱에 공개·알림이 가서, 검사를 통과해도
+ * 바로 보내지 않고 대상·금액·지급일을 한 번 더 보인다. 연 때의 내용을 둔다
+ */
+const ask = ref<ReturnType<typeof confirmAsk> | null>(null)
+const askOpen = ref(false)
+
+function submit() {
+  if (busy.value || props.disabled || props.locked) return
+  // 지난 확정 안내(`notice`)는 여기서 지우지 않는다 — 확인창을 열었다 취소하면 다시 누르는 방법이 사라진다. `confirmNow` 가 지운다
+  if (!checkForm()) return
+  ask.value = confirmAsk(props.person, form.value, {
+    name: props.person.name,
+    worksiteName: props.worksiteName,
+    month: props.month,
+  })
+  askOpen.value = true
+}
+
+async function confirmNow() {
+  askOpen.value = false
+  if (busy.value || props.disabled || props.locked) return
+  // 누를 때의 사람 값 — 응답이 이 값이 알던 판이면 새 판이 아니다(`isNewConfirmation`)
+  const p = props.person
+  const f = form.value
+  const replaced = !!p.confirmation
+  notice.value = ''
+  lostFrom = null
+  // 확인창이 열린 사이 계산 값이 바뀌었으면 위 watch 가 체크·PDF 를 풀어 여기서 막힌다
+  const file = checkForm()
+  if (!file) return
 
   busy.value = true
   /** 앞서 올려 둔 경로를 다시 쓰는 누름인가 — 앞선 확정이 응답만 잃고 저장됐을 수 있다 */
@@ -167,7 +196,7 @@ async function submit() {
       expected: confirmExpected(p),
       payDate: f.payDate,
       statementPath: path,
-      ...(hasConfirmation.value ? { correctionReason: f.reason.trim() } : {}),
+      ...(replaced ? { correctionReason: f.reason.trim() } : {}),
     })
     if (!isNewConfirmation(result.id, p)) {
       // 같은 경로로 다시 부른 것이라 서버가 이미 있는 판을 돌려줬다 — 교체는 일어나지 않았다
@@ -176,10 +205,7 @@ async function submit() {
       emit('changed')
       return
     }
-    toast.add({
-      title: `${p.name} ${monthLabel(props.month)} 급여를 확정하고 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.`,
-      color: 'success',
-    })
+    toast.add({ title: confirmDoneText(p.name, props.month, replaced), color: 'success' })
     resetForm()
     replacing.value = false
     emit('changed')
@@ -361,5 +387,21 @@ const dotted = (date: string) => date.replaceAll('-', '.')
         </li>
       </ul>
     </div>
+
+    <AppModal v-model:open="askOpen" :title="ask?.title ?? ''" width="max-w-md" :before-close="() => !busy">
+      <div v-if="ask" class="space-y-3 text-sm text-body">
+        <dl class="flex flex-col gap-1.5 rounded-lg border border-hairline bg-surface-soft px-4 py-3">
+          <div v-for="line in ask.lines" :key="line.label" class="flex justify-between gap-3">
+            <dt class="text-muted">{{ line.label }}</dt>
+            <dd class="text-right font-medium tabular-nums text-ink">{{ line.value }}</dd>
+          </div>
+        </dl>
+        <p v-for="note in ask.notes" :key="note">{{ note }}</p>
+      </div>
+      <template #footer>
+        <AppButton variant="outline" color="neutral" size="sm" :disabled="busy" @click="askOpen = false">취소</AppButton>
+        <AppButton size="sm" :loading="busy" @click="confirmNow">{{ ask?.action }}</AppButton>
+      </template>
+    </AppModal>
   </section>
 </template>
