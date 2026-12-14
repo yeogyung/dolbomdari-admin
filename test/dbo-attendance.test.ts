@@ -33,15 +33,15 @@ describe('attendanceOf', () => {
 
 // QA 2026-10-14 6·7·14번 — 「기록 수정」 저장 전 검사
 describe('attendanceEditErrors', () => {
-  const ok = { memo: '출근 QR 미인식', startedAt: '2026-10-14T09:00', endedAt: '2026-10-14T13:00' }
+  const ok = { startedAt: '2026-10-14T09:00', endedAt: '2026-10-14T13:00' }
 
   it('통과하면 빈 객체', () => {
     expect(attendanceEditErrors(ok)).toEqual({})
   })
 
-  it('사유가 비거나 공백뿐이면 막는다', () => {
-    expect(attendanceEditErrors({ ...ok, memo: '' }).memo).toBe('수정 사유를 입력해 주세요.')
-    expect(attendanceEditErrors({ ...ok, memo: '   ' }).memo).toBe('수정 사유를 입력해 주세요.')
+  // HR QA 2026-12-14 16행 — 운영 요청으로 사유는 선택이라 검사하지 않는다(받지도 않는다). 비우면 HR 출결 확인에 「사유 없는 수정」으로 뜬다
+  it('시각만 검사한다 — 사유 칸 오류는 없다', () => {
+    expect(Object.keys(attendanceEditErrors({ startedAt: '', endedAt: '' }))).toEqual([])
   })
 
   it('퇴근이 출근보다 빠르거나 같으면 막는다', () => {
