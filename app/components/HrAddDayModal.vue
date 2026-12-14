@@ -101,7 +101,12 @@ async function submit() {
       <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       <FormField v-if="personName" label="대상"><TextField :model-value="personName" readonly /></FormField>
       <FormField v-else label="대상" required>
-        <SelectField v-model="picked" :options="(roster ?? []).map((p) => ({ label: p.name, value: p.id }))" placeholder="대상 고르기" />
+        <!-- 동명이인을 가르려고 전화번호 뒤 4자리를 붙인다 — 넣은 시각이 그 사람 급여에 바로 들어간다(HR QA 2026-12-14 52행과 같은 문제) -->
+        <SelectField
+          v-model="picked"
+          :options="(roster ?? []).map((p) => ({ label: withPhoneTail(p.name, p.phoneTail), value: p.id }))"
+          placeholder="대상 고르기"
+        />
       </FormField>
       <FormField label="근무일" required hint="오늘 이전이면서 이 급여월 안">
         <DateField v-model="form.workDate" :min="first" :max="last" />
