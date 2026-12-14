@@ -166,3 +166,29 @@ describe('HR 근무지 이번 달 시급 칸', () => {
     expect(ratesFailure(new Error('network'))).toBe('failed')
   })
 })
+
+// HR QA 2026-12-14 49행 — 권한 주기 목록과 권한 표에 「운영관리자 · 운영관리자」가 똑같이 두 줄 나와 누구인지 몰랐다
+describe('동명 계정 구분', () => {
+  const twins = [
+    person({ profile_id: 'a', name: '운영관리자', role: 'master', phone_tail: '1111' }),
+    person({ profile_id: 'b', name: '운영관리자', role: 'master', phone_tail: '2222' }),
+  ]
+
+  it('권한 줄 사람 — 이름 뒤에 전화번호 뒤 4자리', () => {
+    expect(grantCandidates(twins, 'payroll_manager', null).map((c) => c.label)).toEqual([
+      '운영관리자 (1111) · 운영관리자',
+      '운영관리자 (2222) · 운영관리자',
+    ])
+    expect(grantCandidates([person()], 'payroll_manager', null)[0]!.label).toBe('김담당 · 담당자')
+  })
+
+  it('권한 표 — 이름 뒤에 전화번호 뒤 4자리', () => {
+    const views = accessViews({
+      institutions: [{ id: 'i1', name: '기관', created_at: '2026-12-01' }],
+      worksites: [],
+      access: [access({ id: 'x', profile_id: 'b', worksite_id: null, permission: 'payroll_manager' })],
+      people: twins,
+    })
+    expect(views[0]!.personName).toBe('운영관리자 (2222)')
+  })
+})

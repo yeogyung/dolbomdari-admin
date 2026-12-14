@@ -237,7 +237,11 @@ const ACTION_LABEL: Record<Action, string> = { approve: '승인', return: '보�
         </p>
         <p v-if="suspensionError" role="alert" class="text-sm text-red-600">{{ suspensionError }}</p>
         <FormField label="시니어" required>
-          <SelectField v-model="suspension.directoryId" :options="data.roster.map((p) => ({ label: p.name, value: p.id }))" placeholder="시니어 고르기" />
+          <SelectField
+            v-model="suspension.directoryId"
+            :options="data.roster.map((p) => ({ label: withPhoneTail(p.name, p.phoneTail), value: p.id }))"
+            placeholder="시니어 고르기"
+          />
         </FormField>
         <div class="grid grid-cols-2 gap-3">
           <FormField label="시작일" required><DateField v-model="suspension.startDate" /></FormField>

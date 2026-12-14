@@ -103,6 +103,8 @@ export interface HrDay {
 export interface HrPerson {
   id: string
   name: string
+  /** 전화번호 뒤 4자리 — 동명이인 구분(HR QA 2026-12-14 52행). 번호가 없거나 옛 서버면 없다 */
+  phoneTail?: string | null
 }
 
 export interface HrWorksiteMonth {
@@ -263,6 +265,8 @@ export interface HrSetupPerson {
   worksite_id: string | null
   /** false 면 권한이 있어도 HR 처리가 막힌다(명부 종료·역할 불일치) */
   active: boolean
+  /** 전화번호 뒤 4자리 — 이름이 같은 계정 구분(HR QA 2026-12-14 49행). 번호가 없거나 옛 서버면 없다 */
+  phone_tail?: string | null
 }
 
 export interface HrSetup {

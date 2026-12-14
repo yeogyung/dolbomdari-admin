@@ -232,6 +232,14 @@ export function hrScheduleLink(worksiteId: string, month: string) {
   return { path: '/senior/roster', query: { tab: 'schedule', hrWorksite: worksiteId, hrMonth: month } }
 }
 
+/**
+ * 사람 이름 + 전화번호 뒤 4자리(HR QA 2026-12-14 49·52행) — 이름이 같은 사람을 가른다. 서버가 번호 전체 대신 뒤 4자리만 준다.
+ * 번호가 없거나 옛 서버라 칸이 없으면 이름만
+ */
+export function withPhoneTail(name: string, tail: string | null | undefined): string {
+  return tail ? `${name} (${tail})` : name
+}
+
 /** 현장별 월 시급 — 그 근무지 상세의 월 시급 카드, 그 달로(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) */
 export function hrRateLink(worksiteId: string, month: string) {
   return { path: `/senior/worksites/${worksiteId}`, query: { rateMonth: month } }

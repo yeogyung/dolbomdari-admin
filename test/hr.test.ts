@@ -10,6 +10,7 @@ import {
   hrRateLink,
   hrScheduleLink,
   monthFromQuery,
+  withPhoneTail,
   hrSetupErrorMessage,
   hrSetupUnsupported,
   institutionsWith,
@@ -618,5 +619,14 @@ describe('확정 마지막 확인과 완료 문구', () => {
     expect(confirmDoneText('정미숙', '2026-11', true)).toBe(
       '정미숙 2026년 11월 확정본을 교체했습니다. 시니어 앱 「내 급여」에 새 명세서가 보입니다.',
     )
+  })
+})
+
+// HR QA 2026-12-14 49·52행 — 이름이 같은 사람을 가르려고 서버가 주는 전화번호 뒤 4자리를 붙인다
+describe('withPhoneTail', () => {
+  it('뒤 4자리가 있으면 이름 뒤 괄호에, 없으면(번호 없음 · 옛 서버) 이름만', () => {
+    expect(withPhoneTail('김영순', '5678')).toBe('김영순 (5678)')
+    expect(withPhoneTail('김영순', null)).toBe('김영순')
+    expect(withPhoneTail('김영순', undefined)).toBe('김영순')
   })
 })

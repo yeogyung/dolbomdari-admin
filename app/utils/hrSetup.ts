@@ -1,7 +1,7 @@
 // HR 설정 화면 유틸 — 권한 행 표기·경고(막힌 권한), 줄 수 있는 사람, HR 에 넣을 수 있는 근무지·사업, 이번 달 시급 칸
 import type { Program, Worksite } from '~/types/dbo'
 import type { HrAccessRow, HrPermission, HrRateSite, HrSetup, HrSetupPerson, HrSetupWorksite } from '~/types/hr'
-import { won } from './hr'
+import { won, withPhoneTail } from './hr'
 
 export const HR_PERMISSION_LABELS: Record<HrPermission, string> = {
   operator: '근무지 담당',
@@ -61,7 +61,7 @@ export function accessViews(setup: HrSetup): AccessView[] {
         institutionName: institutions.get(row.institution_id) ?? '—',
         permission: row.permission,
         worksiteName: row.worksite_id ? (sites.get(row.worksite_id) ?? '—') : null,
-        personName: person?.name ?? '알 수 없는 계정',
+        personName: person ? withPhoneTail(person.name, person.phone_tail) : '알 수 없는 계정',
         personRole: person ? PERSON_ROLE_LABELS[person.role] : '—',
         warning: accessWarning(row, person),
       }
@@ -90,7 +90,7 @@ export function grantCandidates(
       if (permission === 'payroll_manager') return p.role === 'master' || p.role === 'manager'
       return p.role !== 'worksite' || (worksiteId !== null && p.worksite_id === worksiteId)
     })
-    .map((p) => ({ label: `${p.name} · ${PERSON_ROLE_LABELS[p.role]}`, value: p.profile_id }))
+    .map((p) => ({ label: `${withPhoneTail(p.name, p.phone_tail)} · ${PERSON_ROLE_LABELS[p.role]}`, value: p.profile_id }))
 }
 
 /** HR 근무지가 처리될 수 없는 까닭(서버 `dbo_hr_internal.site` 가 막는 조합). 없으면 null. 꺼짐은 따로 보인다 */
