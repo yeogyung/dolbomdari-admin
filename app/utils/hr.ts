@@ -10,7 +10,7 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_invalid_action: '서버가 모르는 처리입니다. 서버 배포 상태를 확인해 주세요.',
   hr_invalid_schedule_transition: '이미 처리된 신청입니다. 새로고침해 주세요.',
   hr_replacement_date_unavailable:
-    '승인할 수 없는 날입니다. 원래 날이나 대신 날이 이미 지났거나, 원래 근무가 이미 처리됐거나 출결이 있거나, 대신 날이 명단 기간 밖이거나 다른 근무·배정이 있습니다. 보완 안내로 돌려보내 주세요.',
+    '승인할 수 없는 날입니다. 원래 날이나 대신 날이 이미 지났거나, 원래 근무가 이미 처리됐거나 출결이 있거나, 대신 날이 명단 기간 밖이거나 근무지 휴무일이거나 다른 근무·배정이 있습니다. 보완 안내로 돌려보내 주세요.',
   hr_replacement_already_recorded: '대신 활동한 날에 이미 출결이나 검토 기록이 있어 취소할 수 없습니다.',
   hr_invalid_suspension: '출근 중단 기간은 14일 이내여야 하고, 그 기간에 이 근무지 명단에 있는 분이어야 합니다.',
   hr_active_suspension: '이 기간과 겹치는 출근 중단 기록이 이미 있습니다. 창을 닫고 목록에서 기존 기록을 확인해 주세요.',
