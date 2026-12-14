@@ -194,7 +194,14 @@ onMounted(async () => {
               <StatusBadge :tone="payStateTone(row.state)">{{ PAY_STATE_LABELS[row.state as HrPayrollRow['state']] }}</StatusBadge>
               <StatusBadge v-if="hasEarlierConfirmation(row as HrPayrollRow)" tone="red">확정본 있음</StatusBadge>
             </div>
-            <span v-if="row.pendingSchedule" class="mt-1 block text-xs text-muted">처리 안 된 근무일 변경 신청</span>
+            <!-- 확인할 출결과 함께 남아도 신청으로 바로 가게 문구를 근무일 변경 탭 링크로 둔다(HR QA 2026-12-14 55행) -->
+            <NuxtLink
+              v-if="row.pendingSchedule"
+              :to="hrScheduleLink(worksiteId, month)"
+              class="mt-1 block text-xs text-brand-500 hover:underline"
+            >
+              처리 안 된 근무일 변경 신청
+            </NuxtLink>
           </template>
           <template #actions="{ row }">
             <div class="flex justify-end gap-3 text-sm font-medium">
