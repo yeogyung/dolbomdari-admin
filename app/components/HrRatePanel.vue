@@ -165,7 +165,7 @@ onMounted(() => load())
           <li v-for="h in site.history" :key="h.id" class="flex flex-col gap-0.5 py-2">
             <span class="font-semibold text-body tabular-nums">{{ won(h.hourlyRateWon) }}</span>
             <span class="text-body">{{ h.reason }}</span>
-            <span class="text-xs text-muted">{{ fmtDateTime(h.setAt) }}</span>
+            <span class="text-xs text-muted tabular-nums">{{ fmtDateTime(h.setAt) }} · {{ h.setByName ?? '—' }}</span>
           </li>
         </ul>
       </div>

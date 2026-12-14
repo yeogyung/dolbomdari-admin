@@ -118,6 +118,8 @@ export interface HrRate {
   hourlyRateWon: number
   reason: string
   setBy: string
+  /** 저장한 사람 이름(HR QA 2026-12-14 8행). 프로필이 없거나 옛 서버면 없다 */
+  setByName?: string | null
   setAt: string
 }
 
