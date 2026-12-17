@@ -37,6 +37,12 @@ const rows = computed(() => {
   )
 })
 
+/* 확인할 기록이 한 달에 90건을 넘기도 한다(HR QA 2026-12-14 69행). 조건을 바꾸면 첫 쪽으로 가고, 검토해서 목록이 줄면 보던 쪽에 머문다 */
+const page = ref(1)
+const pageSize = ref(20)
+const paged = computed(() => pageSlice(rows.value, page.value, pageSize.value))
+watch([date, filter, search], () => (page.value = 1))
+
 const columns: Column[] = [
   { key: 'name', label: '대상', strong: true },
   { key: 'plan', label: '예정 근무' },
@@ -84,7 +90,16 @@ const addOpen = ref(false)
       <StatusBadge :tone="checkCount ? 'amber' : 'green'">확인이 필요한 기록 {{ checkCount }}</StatusBadge>
     </div>
 
-    <DataTable :columns="columns" :rows="rows" :total="rows.length" :paginated="false" empty-text="조건에 맞는 기록이 없습니다.">
+    <DataTable
+      :columns="columns"
+      :rows="paged.rows"
+      :total="rows.length"
+      :page="paged.page"
+      :page-size="pageSize"
+      empty-text="조건에 맞는 기록이 없습니다."
+      @update:page="(p) => (page = p)"
+      @update:page-size="(s) => { pageSize = s; page = 1 }"
+    >
       <template #toolbar>
         <PillSelect v-model="date" :options="[{ label: '전체', value: '' }, ...dates.map((d) => ({ label: dayLabel(d), value: d }))]" />
         <PillSelect

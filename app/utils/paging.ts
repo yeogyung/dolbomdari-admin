@@ -1,4 +1,4 @@
-// 서버 페이지 상한(size ≤ 100)을 넘는 목록을 끝까지, 빠짐없이 이어 받는 헬퍼
+// 목록 쪽 나눔 헬퍼 — 서버 페이지 상한(size ≤ 100)을 넘는 목록을 끝까지 이어 받기, 다 받은 목록을 화면에서 쪽으로 나누기
 
 /**
  * total 에 닿을 때까지 페이지를 이어 받는다. 빠진 행이 있으면 던진다(`incomplete_list`).
@@ -23,4 +23,10 @@ export async function fetchAllPages<T>(
     if (seen.size >= total) return [...seen.values()]
     if (items.length === 0) throw new Error('incomplete_list')
   }
+}
+
+/** 다 받은 목록의 한 쪽. 목록이 줄어 그 쪽이 없어졌으면 마지막 쪽을 준다(`page` 는 실제로 준 쪽) */
+export function pageSlice<T>(rows: T[], page: number, size: number): { page: number; rows: T[] } {
+  const at = Math.min(page, Math.max(1, Math.ceil(rows.length / size)))
+  return { page: at, rows: rows.slice((at - 1) * size, at * size) }
 }
