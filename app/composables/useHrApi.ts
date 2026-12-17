@@ -2,6 +2,7 @@
 import type {
   HrAccess,
   HrOutcome,
+  HrPendingChange,
   HrPayrollPerson,
   HrPayrollRow,
   HrRateRecord,
@@ -63,6 +64,7 @@ export function useHrApi() {
 
   return {
     access: () => query<HrAccess[]>('access'),
+    pendingChanges: () => query<HrPendingChange[]>('pending_changes'),
     worksiteMonth: (worksiteId: string, payrollMonth: string) =>
       query<HrWorksiteMonth>('worksite_month', { worksiteId, payrollMonth }),
     rates: (institutionId: string, payrollMonth: string) => query<HrRateSite[]>('rates', { institutionId, payrollMonth }),

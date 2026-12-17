@@ -21,6 +21,7 @@ import {
   operatorSites,
   pickSite,
   payrollMonth,
+  pendingChangeCount,
   scheduleActions,
   scheduleLine,
   seoulDateOf,
@@ -117,14 +118,13 @@ describe('오류 문구', () => {
 
   it('설정 오류 — 코드의 뜻, 403 은 master 안내, 경로가 없는 옛 서버는 따로 가린다', () => {
     expect(hrSetupErrorMessage({ status: 409, data: { error: 'in_use' } })).toContain('지울 수 없습니다')
+    expect(hrSetupErrorMessage({ status: 409, data: { error: 'name_taken' } })).toContain('같은 이름')
     expect(hrSetupErrorMessage({ status: 403, data: { error: 'forbidden' } })).toContain('master')
     expect(hrSetupUnsupported({ status: 404, data: { error: 'not_found' } })).toBe(true)
-    expect(hrSetupErrorMessage({ status: 409, data: { error: 'name_taken' } })).toContain('같은 이름')
     expect(hrSetupUnsupported({ status: 404, data: { error: 'institution_not_found' } })).toBe(false)
   })
 })
 
-describe('표기', () => {
 describe('최저임금보다 낮은 시급 알림', () => {
   it('급여월이 든 해의 최저임금보다 낮을 때만 그 금액을 알린다', () => {
     expect(minWageNote(10_319, '2026-12')).toBe('2026년 최저임금은 시간당 10,320원입니다.')
@@ -148,6 +148,7 @@ describe('기다리는 휴가 신청 수', () => {
   })
 })
 
+describe('표기', () => {
   it('금액·시간·날짜·달', () => {
     expect(won(1234000)).toBe('1,234,000원')
     expect(won(null)).toBe('—')

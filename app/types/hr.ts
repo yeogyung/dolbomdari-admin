@@ -11,6 +11,14 @@ export interface HrAccess {
   permission: HrPermission
 }
 
+/** `query:pending_changes` — 내가 처리할 수 있는 기다리는 휴가 신청 수. 근무지·쉬는 날의 달(`YYYY-MM`)마다 한 줄 */
+export interface HrPendingChange {
+  worksiteId: string
+  worksiteName: string
+  month: string
+  count: number
+}
+
 export type HrRequestStatus = 'pending' | 'approved' | 'returned' | 'cancelled'
 
 /** 근무일 변경(시니어 신청)·출근 중단(담당 기록) — `dbo_hr_schedule_requests` 행 그대로 */

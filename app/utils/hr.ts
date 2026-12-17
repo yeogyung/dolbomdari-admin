@@ -1,5 +1,5 @@
 // HR 어드민 공용 유틸 — 오류 문구, 금액·시간·날짜 표기, 권한으로 고를 근무지·기관, 신청 상태 표기
-import type { HrAccess, HrPermission, HrRequestStatus, HrScheduleRequest } from '~/types/hr'
+import type { HrAccess, HrPendingChange, HrPermission, HrRequestStatus, HrScheduleRequest } from '~/types/hr'
 import { NotSentError } from './managerKnowledge'
 
 /** 서버 HR 함수가 내는 오류 코드(`hr_*`)의 뜻. 서버 RPC 의 raise 문구와 같은 이름이다 */
@@ -235,6 +235,11 @@ export function pickSite(sites: { value: string }[], wanted: string, partial: bo
   if (wanted && sites.some((s) => s.value === wanted)) return wanted
   if (wanted && partial) return null
   return sites[0]?.value ?? ''
+}
+
+/** 기다리는 휴가 신청 수의 합 — 메뉴·탭 배지. 아직 모르면(못 읽음·옛 서버) null */
+export function pendingChangeCount(items: HrPendingChange[] | null): number | null {
+  return items && items.reduce((sum, i) => sum + i.count, 0)
 }
 
 // ── 기획서 위치로 옮긴 HR 일(2026-12-06) — 받는 화면이 같은 이름의 `useListQuery` 칸으로 읽는다

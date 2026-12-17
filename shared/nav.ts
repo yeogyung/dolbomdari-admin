@@ -63,6 +63,8 @@ function jobsApp(): AppNav {
  * 수요처는 이 메뉴 없이 출퇴근 기록의 「내 요청」 탭으로 본다
  */
 export const ATTENDANCE_REQUESTS_PATH = '/senior/attendance-requests'
+/** 근무표 — 사이드바가 이 메뉴에 기다리는 휴가 신청 수를 붙인다 */
+export const ROSTER_PATH = '/senior/roster'
 
 /**
  * HR(근무·급여, 2026-12-05). 권한은 둘이다 — 근무지 담당(operator)은 근무지 하나, 급여 관리자(payroll_manager)는 기관 전체(운영관리자·담당자만)다.
@@ -85,7 +87,7 @@ const seniorApp: AppNav = {
       items: [
         { label: '명부 관리', icon: 'i-lucide-users', to: '/senior/workers' },
         { label: '근무지·수요처', icon: 'i-lucide-building-2', to: '/senior/worksites' },
-        { label: '근무표', icon: 'i-lucide-calendar-days', to: '/senior/roster' },
+        { label: '근무표', icon: 'i-lucide-calendar-days', to: ROSTER_PATH },
         { label: '출퇴근 기록', icon: 'i-lucide-clock', to: '/senior/attendance' },
         { label: '조정 요청', icon: 'i-lucide-clipboard-check', to: ATTENDANCE_REQUESTS_PATH },
         { label: '휴무 관리', icon: 'i-lucide-calendar-off', to: '/senior/holidays' },

@@ -1,6 +1,6 @@
 <!-- 유기체: 좌측 사이드바 — 앱 스위처 + 앱별 네비게이션 (디자인 시안 기준) -->
 <script setup lang="ts">
-import { getApps, appKeyForPath, phoneAllows, hrMenuVisible, ATTENDANCE_REQUESTS_PATH } from '#shared/nav'
+import { getApps, appKeyForPath, phoneAllows, hrMenuVisible, ATTENDANCE_REQUESTS_PATH, ROSTER_PATH } from '#shared/nav'
 
 const route = useRoute()
 const supabase = useSupabase()
@@ -16,8 +16,19 @@ watch(
   },
   { immediate: true },
 )
+/* 「근무표」 메뉴의 기다리는 휴가 신청 수 — 시니어가 신청해도 담당에게 알림이 가지 않는다(HR QA 2026-12-14 14행). 내가 처리할 수 있는 것만 서버가 센다 */
+const pendingChanges = useHrPendingChanges()
+watch(
+  () => me.value?.role,
+  (role) => {
+    if (role === 'master' || role === 'manager' || role === 'worksite') pendingChanges.refresh()
+    else pendingChanges.clear()
+  },
+  { immediate: true },
+)
 function badgeOf(to: string): string | null {
-  return to === ATTENDANCE_REQUESTS_PATH ? pendingBadge(pendingRequests.count.value) : null
+  if (to === ATTENDANCE_REQUESTS_PATH) return pendingBadge(pendingRequests.count.value)
+  return to === ROSTER_PATH ? pendingBadge(pendingChanges.count.value) : null
 }
 /** 휴대폰 폭에서는 출퇴근 기록만 연다. 나머지 메뉴는 눌리지 않고 「PC에서만 이용」을 적는다(QA 2026-11-02 MOBILE-02) */
 const phone = usePhoneWidth()

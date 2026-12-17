@@ -37,6 +37,21 @@ async function refresh() {
 const sitesReady = ref(false)
 const worksiteId = ref('')
 
+/** 배지의 수는 맡은 근무지 전부의 것이라, 지금 연 근무지·달 밖에서 기다리는 신청이 어디 있는지 알린다 */
+const pendingChanges = useHrPendingChanges()
+const waitingElsewhere = computed(() =>
+  (pendingChanges.items.value ?? []).filter(
+    (i) =>
+      !(i.worksiteId === worksiteId.value && i.month === month.value) &&
+      sites.value.some((s) => s.value === i.worksiteId) &&
+      months.some((m) => m.value === i.month),
+  ),
+)
+function openWaiting(i: { worksiteId: string; month: string }) {
+  worksiteId.value = i.worksiteId
+  month.value = i.month
+}
+
 const data = ref<HrWorksiteMonth | null>(null)
 const loading = ref(false)
 const loadError = ref('')
@@ -45,6 +60,7 @@ const loadError = ref('')
 let sequence = 0
 async function load() {
   if (!worksiteId.value) return
+  if (props.kind === 'schedule') pendingChanges.refresh()
   const current = ++sequence
   loading.value = true
   try {
@@ -125,6 +141,19 @@ onMounted(async () => {
         <PillSelect v-model="worksiteId" :options="sites" />
         <PillSelect v-model="month" :options="months" />
         <AppButton variant="outline" :loading="loading" @click="refresh">새로고침</AppButton>
+      </div>
+
+      <div v-if="props.kind === 'schedule' && waitingElsewhere.length" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-body">
+        <span>다른 근무지·달에도 기다리는 휴가 신청이 있습니다.</span>
+        <button
+          v-for="i in waitingElsewhere"
+          :key="`${i.worksiteId}:${i.month}`"
+          type="button"
+          class="font-medium text-brand-500 hover:underline"
+          @click="openWaiting(i)"
+        >
+          {{ i.worksiteName }} {{ monthLabel(i.month) }} {{ i.count }}건
+        </button>
       </div>
 
       <p v-if="loadError" role="alert" class="text-sm text-red-600">{{ loadError }}</p>
