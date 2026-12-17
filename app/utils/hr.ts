@@ -84,6 +84,7 @@ export function statementStorageMessage(e: unknown): string {
 /** HR 설정(dbo-admin) 오류 코드의 뜻 */
 export const HR_SETUP_ERROR_TEXT: Record<string, string> = {
   in_use: '권한이나 기록이 걸려 있어 지울 수 없습니다.',
+  name_taken: '같은 이름의 기관이 이미 있습니다. 다른 이름으로 입력해 주세요.',
   already_hr_worksite: '이미 HR 근무지입니다.',
   program_mismatch: '근무지에 적힌 사업과 다른 사업입니다. 근무지의 사업을 고르세요.',
   worksite_ended: '종료된 근무지입니다.',

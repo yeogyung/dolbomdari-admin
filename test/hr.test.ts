@@ -118,6 +118,7 @@ describe('오류 문구', () => {
     expect(hrSetupErrorMessage({ status: 409, data: { error: 'in_use' } })).toContain('지울 수 없습니다')
     expect(hrSetupErrorMessage({ status: 403, data: { error: 'forbidden' } })).toContain('master')
     expect(hrSetupUnsupported({ status: 404, data: { error: 'not_found' } })).toBe(true)
+    expect(hrSetupErrorMessage({ status: 409, data: { error: 'name_taken' } })).toContain('같은 이름')
     expect(hrSetupUnsupported({ status: 404, data: { error: 'institution_not_found' } })).toBe(false)
   })
 })
