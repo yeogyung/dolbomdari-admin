@@ -26,13 +26,16 @@ const rateInput = ref<string | number>('')
 const reason = ref('')
 const saving = ref(false)
 const formError = ref('')
-/** 저장 중에 화면을 떠나면 실패·응답 유실 안내(`formError`)를 볼 곳이 없다 — 끝날 때까지 막는다 */
+/** 지난 저장의 결과 안내(응답 유실 · 먼저 바뀜 · 실패). 입력 오류(`formError`)와 달리 실제로 다시 보낼 때만 지운다 — 확인 창을 열었다 취소해도 남는다 */
+const notice = ref('')
+/** 저장 중에 화면을 떠나면 실패·응답 유실 안내(`notice`)를 볼 곳이 없다 — 끝날 때까지 막는다 */
 useBusyLeaveGuard(saving)
 
 function resetForm() {
   rateInput.value = site.value?.current ? String(site.value.current.hourlyRateWon) : ''
   reason.value = ''
   formError.value = ''
+  notice.value = ''
 }
 
 /** 조회 순번 — 달을 빨리 바꿔도 마지막 조회만 반영한다 */
@@ -103,6 +106,7 @@ async function save(confirmed = false) {
     return
   }
   saving.value = true
+  notice.value = ''
   try {
     await api.setRate({
       worksiteId: target.worksiteId,
@@ -121,7 +125,7 @@ async function save(confirmed = false) {
     if (isMaybeSaved(e)) {
       // 응답을 잃었다 — 저장됐는지 모른다. 최신 값을 읽어 두면 다시 저장할 때 막히지 않는다(입력은 둔다)
       await load(true)
-      formError.value = '월 시급을 저장했는지 확인하지 못했습니다. 최신 값을 다시 읽으니 아래 이력 맨 위가 방금 넣은 값이면 저장된 것입니다. 아니면 다시 저장해 주세요.'
+      notice.value = '월 시급을 저장했는지 확인하지 못했습니다. 최신 값을 다시 읽으니 아래 이력 맨 위가 방금 넣은 값이면 저장된 것입니다. 아니면 다시 저장해 주세요.'
       return
     }
     if (stale) {
@@ -134,11 +138,11 @@ async function save(confirmed = false) {
       }
       // 지금 값이 넣은 값과 같으면 앞서 응답을 잃은 저장이 들어갔거나 다른 사람이 같은 값을 넣은 것이다
       if (now.current?.hourlyRateWon === won10) {
-        formError.value = `이미 ${won(won10)}으로 저장돼 있습니다. 아래 이력을 확인해 주세요.`
+        notice.value = `이미 ${won(won10)}으로 저장돼 있습니다. 아래 이력을 확인해 주세요.`
         return
       }
     }
-    formError.value = stale ? STALE_TEXT : message
+    notice.value = stale ? STALE_TEXT : message
   } finally {
     saving.value = false
   }
@@ -181,6 +185,7 @@ onMounted(() => load())
         <AppTextarea v-model="reason" :rows="3" :maxlength="REASON_MAX" />
       </FormField>
       <p class="text-xs text-muted">해당 월·현장에 배정된 근로자에게 기본 적용 · 이미 확정한 급여는 자동 변경 없음</p>
+      <p v-if="notice" role="alert" class="text-sm text-red-600">{{ notice }}</p>
       <p v-if="formError" role="alert" class="text-sm text-red-600">{{ formError }}</p>
       <div><AppButton type="submit" :loading="saving" :disabled="loading">월 시급 저장</AppButton></div>
 
