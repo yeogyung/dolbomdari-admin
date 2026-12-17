@@ -1,6 +1,6 @@
 <!-- 유기체: 좌측 사이드바 — 앱 스위처 + 앱별 네비게이션 (디자인 시안 기준) -->
 <script setup lang="ts">
-import { getApps, appKeyForPath, phoneAllows, hrMenuVisible, ATTENDANCE_REQUESTS_PATH, ROSTER_PATH } from '#shared/nav'
+import { getApps, appKeyForPath, phoneAllows, hrMenuVisible, hrWorkVisible, ATTENDANCE_REQUESTS_PATH, ROSTER_PATH } from '#shared/nav'
 
 const route = useRoute()
 const supabase = useSupabase()
@@ -13,16 +13,6 @@ watch(
   (role) => {
     if (role === 'master' || role === 'manager') pendingRequests.refresh()
     else pendingRequests.count.value = null
-  },
-  { immediate: true },
-)
-/* 「근무표」 메뉴의 기다리는 휴가 신청 수 — 시니어가 신청해도 담당에게 알림이 가지 않는다(HR QA 2026-12-14 14행). 내가 처리할 수 있는 것만 서버가 센다 */
-const pendingChanges = useHrPendingChanges()
-watch(
-  () => me.value?.role,
-  (role) => {
-    if (role === 'master' || role === 'manager' || role === 'worksite') pendingChanges.refresh()
-    else pendingChanges.clear()
   },
   { immediate: true },
 )
@@ -49,6 +39,23 @@ const activeApp = computed(
 const hrAccess = useHrAccess()
 const hrScoped = computed(() => me.value?.role === 'manager' || me.value?.role === 'worksite')
 watch(hrScoped, (scoped) => scoped && hrAccess.load(), { immediate: true })
+
+/*
+ * 「근무표」 메뉴의 기다리는 휴가 신청 수 — 시니어가 신청해도 담당에게 알림이 가지 않는다(HR QA 2026-12-14 14행). 내가 처리할 수 있는
+ * 것만 서버가 센다. 화면을 켜 둔 채 일하는 담당이 새 신청을 놓치지 않게 화면을 옮길 때와 창으로 돌아올 때도 다시 센다
+ */
+const pendingChanges = useHrPendingChanges()
+const hrWork = computed(() => !!me.value && hrWorkVisible(me.value.role, hrAccess.access.value))
+function countPendingChanges() {
+  if (hrWork.value) pendingChanges.refresh()
+  else pendingChanges.clear()
+}
+watch([hrWork, () => route.path], countPendingChanges, { immediate: true })
+function onVisible() {
+  if (document.visibilityState === 'visible') countPendingChanges()
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisible))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 const sections = computed(() =>
   (activeApp.value?.sections ?? [])
     .map((s) => ({
