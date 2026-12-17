@@ -189,7 +189,16 @@ describe('tallyDay', () => {
       shift('2026-10-14', { status: 'absent' }),
       shift('2026-10-14', { status: 'excused' }),
     ]
-    expect(tallyDay(rows, NOW)).toEqual({ total: 7, done: 1, working: 1, missing: 1, absent: 1, scheduled: 2 })
+    expect(tallyDay(rows, NOW)).toEqual({ 
+      total: 7,
+      done: 1,
+      working: 1,
+      not_arrived: 1,
+      missing_checkout: 0,
+      missing: 1,
+      absent: 1,
+      scheduled: 2,
+     })
   })
 
   it('출퇴근 기록 화면과 같은 판정이다 — 출근 전은 attendanceDisplay 의 scheduled 와 같다', () => {
