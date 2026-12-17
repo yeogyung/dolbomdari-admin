@@ -87,7 +87,11 @@ export type DayTally = {
   done: number
   /** 출근만 찍고 아직 근무 중 */
   working: number
-  /** 예정 시각이 지났는데 출근 기록이 없음, 또는 퇴근 누락 */
+  /** 예정 시각이 지났는데 출근 기록이 없음 */
+  not_arrived: number
+  /** 퇴근 누락 */
+  missing_checkout: number
+  /** 출근 누락 + 퇴근 누락 */
   missing: number
   /** 결석(인정 결석은 넣지 않는다 — 사전 연락된 것이다) */
   absent: number
@@ -105,13 +109,27 @@ export function tallyDay(
   rows: Pick<AttendanceShift, 'work_date' | 'planned_start' | 'attendance'>[],
   now: Date = new Date(),
 ): DayTally {
-  const out: DayTally = { total: rows.length, done: 0, working: 0, missing: 0, absent: 0, scheduled: 0 }
+  const out: DayTally = {
+    total: rows.length,
+    done: 0,
+    working: 0,
+    not_arrived: 0,
+    missing_checkout: 0,
+    missing: 0,
+    absent: 0,
+    scheduled: 0,
+  };
   for (const row of rows) {
     const d = attendanceDisplay(row, now)
     if (d === 'normal' || d === 'late') out.done++
     else if (d === 'working') out.working++
-    else if (d === 'not_arrived' || d === 'missing_checkout') out.missing++
-    else if (d === 'absent') out.absent++
+    else if (d === 'not_arrived') {
+      out.not_arrived++
+      out.missing++
+    } else if (d === 'missing_checkout') {
+      out.missing_checkout++
+      out.missing++
+    } else if (d === 'absent') out.absent++
     else if (d === 'scheduled') out.scheduled++
   }
   return out
@@ -270,4 +288,37 @@ export function describeChange(c: AttendanceChange): {
 
   const memo = role !== 'senior' && a.memo?.trim() ? a.memo.trim() : null
   return { when: fmtStamp(c.created_at), who, what: parts.join(' · '), memo }
+}
+
+/** 대시보드, 출퇴근 기록 「오늘 출결」 요약 카드*/
+export type SummaryCardValue =
+  | 'scheduled'
+  | 'working'
+  | 'done'
+  | 'not_arrived'
+  | 'missing_checkout'
+  | 'absent'
+
+export const ATTENDANCE_SUMMARY_CARDS: {
+  value: SummaryCardValue
+  label: string
+  tone?: 'up' | 'primary' | 'down'
+}[] = [
+  { value: 'scheduled', label: '근무 예정' },
+  { value: 'working', label: '근무 중', tone: 'primary' },
+  { value: 'done', label: '퇴근 완료', tone: 'up' },
+  { value: 'not_arrived', label: '출근 미기록', tone: 'down' },
+  { value: 'missing_checkout', label: '퇴근 누락', tone: 'down' },
+  { value: 'absent', label: '확정 결석', tone: 'down' },
+]
+
+export function matchesSummaryFilter(
+  row: Pick<AttendanceShift, 'work_date' | 'planned_start' | 'attendance'>,
+  filter: string,
+  now: Date = new Date(),
+): boolean {
+  if (!filter) return true
+  const d = attendanceDisplay(row, now)
+  if (filter === 'done') return d === 'normal' || d === 'late'
+  return d === filter
 }

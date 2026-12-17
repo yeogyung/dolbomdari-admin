@@ -97,6 +97,23 @@ async function load(): Promise<boolean> {
   const current = ++sequence
   loading.value = true
   try {
+    if (display.value === 'done') {
+      const all = await loadSummaryTally()
+      if (current !== sequence) return false
+      const doneRows = all.filter((r) => matchesSummaryFilter(r, 'done'))
+      total.value = doneRows.length
+      const start = (page.value - 1) * pageSize.value
+      const sliced = doneRows.slice(start, start + pageSize.value)
+      rows.value = sliced
+      selectedIds.value = selectedIds.value.filter((id) => sliced.some((r) => r.id === id))
+      changesKnown = new Set()
+      const changes = await fetchChanges(sliced)
+      if (current !== sequence) return false
+      changesByShift.value = changes ?? new Map()
+      changesKnown = changes ? new Set(sliced.map((r) => r.id)) : new Set()
+      return true
+    }
+
     const res = await api.listAttendance({
       page: page.value,
       size: pageSize.value,
@@ -107,7 +124,7 @@ async function load(): Promise<boolean> {
       worksiteId: worksiteId.value || undefined,
       programId: programId.value,
       display: (display.value || undefined) as AttendanceDisplay | undefined,
-      summary: '1',
+      // summary: '1',
     })
     if (current !== sequence) return false
     rows.value = res.items
@@ -115,7 +132,7 @@ async function load(): Promise<boolean> {
     // 고른 행은 지금 보이는 쪽에서만 유지한다 — 쪽·조건을 바꾸면 안 보이는 기록이 선택에 남지 않게
     selectedIds.value = selectedIds.value.filter((id) => res.items.some((r) => r.id === id))
     // 집계를 모르는 서버(배포 순서가 어긋남)여도 화면이 깨지지 않게 0 으로 둔다
-    summary.value = res.summary ?? EMPTY_SUMMARY
+    // summary.value = res.summary ?? EMPTY_SUMMARY
     // 목록이 바뀐 순간부터 이력이 올 때까지는 기준을 모른다. 그 사이에 연 창은 동시 수정 검사를 하지 않는다 —
     // 옛 이력을 기준으로 삼으면 방금 내가 저장한 것을 「다른 곳에서 고쳤다」로 본다(ADM-02 리뷰)
     changesKnown = new Set()
@@ -203,6 +220,7 @@ async function loadWorksites() {
 function search() {
   page.value = 1
   lq.commit()
+  if (display.value !== 'done') void loadSummaryTally()
   return load()
 }
 
@@ -228,8 +246,50 @@ watch([programFilter, worksiteId, display], search)
  * 퇴근 완료 = 정상 + 지각, 미기록·결근 = 미출근 + 결석. 인정 결석·출근 전은 어디에도 세지 않는다.
  * 예전에는 받은 한 페이지만 셌다 — 오늘 활동이 1,000건을 넘자 근무 중인 사람이 다른 페이지에
  * 있으면 「근무 중 0」이 됐다(2026-10-21). */
-const EMPTY_SUMMARY: AttendanceSummary = { done: 0, working: 0, missingCheckout: 0, missing: 0 }
-const summary = ref<AttendanceSummary>(EMPTY_SUMMARY)
+// const EMPTY_SUMMARY: AttendanceSummary = { done: 0, working: 0, missingCheckout: 0, missing: 0 }
+// const summary = ref<AttendanceSummary>(EMPTY_SUMMARY)
+
+const summaryTally = ref<DayTally>(tallyDay([]))
+const summaryLoading = ref(false)
+
+function toggleSummaryCard(selectedValue: SummaryCardValue) {
+  display.value = display.value === selectedValue ? '' : selectedValue
+}
+
+// TODO: 백엔드 listAttendance summary 6필드 및 display=done 배포 후 제거 필요
+let summarySeq = 0
+/** 조회 조건(기간·검색어·사업·근무지) 기준 전체 행을 모아 6가지 요약 카드 수치를 정확히 집계 */
+async function loadSummaryTally(): Promise<AttendanceShift[]> {
+  const current = ++summarySeq
+  summaryLoading.value = true
+  try {
+    const all: AttendanceShift[] = []
+    let p = 1
+    for (;;) {
+      const res = await api.listAttendance({
+        page: p,
+        size: 100,
+        q: lq.committedOf('q'),
+        sort: sortKey.value,
+        from: lq.committedOf('from'),
+        to: lq.committedOf('to'),
+        worksiteId: worksiteId.value || undefined,
+        programId: programId.value,
+      })
+      if (current !== summarySeq) return []
+      all.push(...res.items)
+      if (all.length >= res.total || !res.items.length) break
+      p++
+    }
+    if (current !== summarySeq) return []
+    summaryTally.value = tallyDay(all)
+    return all
+  } catch {
+    return []
+  } finally {
+    if (current === summarySeq) summaryLoading.value = false
+  }
+}
 
 /* 대리 기록 수정 */
 const editOpen = ref(false)
@@ -636,7 +696,10 @@ async function exportExcel() {
       if (all.length >= res.total || !res.items.length) break
       p++
     }
-    if (!all.length) {
+    const targetRows = display.value === 'done'
+      ? all.filter((r) => matchesSummaryFilter(r, 'done'))
+      : all
+    if (!targetRows.length) {
       toast.add({ title: '내보낼 기록이 없습니다.', color: 'warning' })
       return
     }
@@ -650,6 +713,7 @@ async function exportExcel() {
 
 onMounted(() => {
   load()
+  if (display.value !== 'done') void loadSummaryTally()
   loadWorksites()
   loadPrograms()
   if (me.value?.role === 'worksite') probeRequests()
@@ -740,13 +804,26 @@ onMounted(() => {
     </AppCard>
 
     <!-- 조회 결과 집계 -->
-    <div class="grid grid-cols-2 gap-6 md:grid-cols-5">
-      <!-- 조회 중에는 0 대신 「…」 — 0 은 「기록이 없다」로 읽힌다 -->
-      <StatCard label="조회된 근무" :value="loading ? '…' : total.toLocaleString()" />
-      <StatCard label="퇴근 완료" :value="loading ? '…' : summary.done" tone="up" />
-      <StatCard label="근무 중" :value="loading ? '…' : summary.working" tone="primary" />
-      <StatCard label="퇴근 누락" :value="loading ? '…' : summary.missingCheckout" tone="down" />
-      <StatCard label="미기록·결근" :value="loading ? '…' : summary.missing" tone="down" />
+    <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <button
+        v-for="card in ATTENDANCE_SUMMARY_CARDS"
+        :key="card.value"
+        type="button"
+        class="cursor-pointer rounded-xl text-left transition-transform hover:-translate-y-0.5"
+        @click="toggleSummaryCard(card.value)"
+      >
+        <StatCard 
+          :label="card.label" 
+          :value="summaryLoading ? '…'
+          : summaryTally[card.value]" 
+          :tone="card.tone" 
+          :class="display === card.value && (
+            card.tone === 'up' ? '!bg-emerald-50' :
+            card.tone === 'primary' ? '!bg-blue-50' :
+            card.tone === 'down' ? '!bg-rose-50' : '!bg-slate-100'
+          )"
+          />
+      </button>
     </div>
 
     <DataTable
@@ -788,7 +865,7 @@ onMounted(() => {
         />
         <PillSelect
           v-model="display"
-          :options="[{ label: '상태 전체', value: '' }, ...ATTENDANCE_DISPLAY_OPTIONS]"
+          :options="[{ label: '상태 전체', value: '' }, { label: '퇴근 완료 (정상·지각)', value: 'done' }, ...ATTENDANCE_DISPLAY_OPTIONS]"
         />
       </template>
       <template #toolbar-end>

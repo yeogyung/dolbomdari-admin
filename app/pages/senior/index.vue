@@ -30,7 +30,7 @@ const scale = ref<{ seniors: number | null; managers: number | null; worksites: 
 // 출퇴근 기록 화면과 같은 판정으로 센다 — 예정 시각 전 근무는 미기록이 아니다(QA 2026-11-02 ADM-03).
 // 시각이 기준이라 받아 온 시각(`fetchedAt`)으로 판정한다. 5분 캐시 안에서 숫자와 「기준」 시각이 맞는다.
 const judgedAt = computed(() => (fetchedAt.value ? new Date(fetchedAt.value) : new Date()))
-const stat = computed(() => tallyDay(shifts.value, judgedAt.value))
+const stat = computed(() => tallyDay(scoped.value, judgedAt.value))
 
 /*
  * 「확인이 필요한 근무」 사업·근무지 필터(QA 2026-11-07 ADMIN-06). 오늘 근무는 이미 다 받아 두었으므로 화면에서 거른다.
@@ -65,10 +65,30 @@ async function loadFilterRefs(force = false) {
   if (failed) toast.add({ title, description: dboErrorMessage(failed.reason), color: 'warning' })
 }
 
-/** 「출퇴근 기록 전체 보기」 — 근무지를 골랐으면 그 근무지로 연다. 출퇴근 기록은 사업 필터를 받지 않는다 */
-const attendanceLink = computed(() =>
-  worksiteFilter.value ? { path: '/senior/attendance', query: { worksite: worksiteFilter.value } } : '/senior/attendance',
-)
+/** 오늘출결 - 카드 클릭시 이동 */
+function summaryCardLink(filterValue: string) {
+  return {
+    path: '/senior/attendance',
+    query: {
+      from: today,
+      to: today,
+      ...(programFilter.value ? { program: programFilter.value } : {}),
+      ...(worksiteFilter.value ? { worksite: worksiteFilter.value } : {}),
+      display: filterValue,
+    },
+  }
+}
+
+/** 「출퇴근 기록 전체 보기」 — 근무지를 골랐으면 그 근무지로 연다. */
+const attendanceLink = computed(() => ({
+  path: '/senior/attendance',
+  query: {
+    from: today,
+    to: today,
+    ...(programFilter.value ? { program: programFilter.value } : {}),
+    ...(worksiteFilter.value ? { worksite: worksiteFilter.value } : {}),
+  },
+}))
 
 /** 확인이 필요한 근무 — 미출근·결석을 앞에 둔다. 출근 전 근무는 뒤로 */
 const attention = computed(() =>
@@ -173,11 +193,15 @@ async function refresh() {
           출퇴근 기록 전체 보기
         </NuxtLink>
       </div>
-      <div class="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <StatCard label="오늘 근무" :value="loading ? '…' : stat.total" />
-        <StatCard label="퇴근 완료" :value="loading ? '…' : stat.done" tone="up" />
-        <StatCard label="근무 중" :value="loading ? '…' : stat.working" tone="primary" />
-        <StatCard label="미기록·결근" :value="loading ? '…' : stat.missing + stat.absent" tone="down" />
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <NuxtLink
+          v-for="card in ATTENDANCE_SUMMARY_CARDS"
+          :key="card.value"
+          :to="summaryCardLink(card.value)"
+          class="block transition-transform hover:-translate-y-0.5"
+        >
+          <StatCard :label="card.label" :value="loading ? '…' : stat[card.value]" :tone="card.tone" />
+        </NuxtLink>
       </div>
     </section>
 
