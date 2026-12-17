@@ -170,6 +170,22 @@ export function parseRateWon(v: unknown): number | null {
   return n !== null && n >= 1 && n <= 10_000_000 ? n : null
 }
 
+/**
+ * 해마다 고시되는 최저임금(시간급, 원). 새해 금액은 전해 8월에 고용노동부가 고시한다 — 고시되면 한 줄을 더한다.
+ * 2027년은 2026-08-05 고시
+ */
+const MIN_HOURLY_WAGE: Record<string, number> = { 2026: 10_320, 2027: 10_700 }
+
+/**
+ * 시급이 급여월이 든 해의 최저임금보다 낮으면 그 금액을 알리는 문구, 아니면 null. 금액을 모르는 해도 null 이다.
+ * 저장을 막지는 않는다 — 시급은 기관 확인값이고 법 적용은 자동으로 판정하지 않는다(기획서). 오타를 저장 전에 한 번 더 보게 할 뿐이다
+ */
+export function minWageNote(hourlyRateWon: number, month: string): string | null {
+  const year = month.slice(0, 4)
+  const min = MIN_HOURLY_WAGE[year]
+  return min !== undefined && hourlyRateWon < min ? `${year}년 최저임금은 시간당 ${won(min)}입니다.` : null
+}
+
 /** 'YYYY-MM' → 서버가 받는 달 첫날 'YYYY-MM-01' */
 export function payrollMonth(month: string): string {
   return `${month.slice(0, 7)}-01`

@@ -14,6 +14,7 @@ import {
   hrSetupErrorMessage,
   hrSetupUnsupported,
   institutionsWith,
+  minWageNote,
   minutesText,
   parseRateWon,
   monthEnd,
@@ -124,6 +125,29 @@ describe('오류 문구', () => {
 })
 
 describe('표기', () => {
+describe('최저임금보다 낮은 시급 알림', () => {
+  it('급여월이 든 해의 최저임금보다 낮을 때만 그 금액을 알린다', () => {
+    expect(minWageNote(10_319, '2026-12')).toBe('2026년 최저임금은 시간당 10,320원입니다.')
+    expect(minWageNote(10_320, '2026-12')).toBeNull()
+    // 해가 바뀌면 같은 시급도 낮은 값이 된다
+    expect(minWageNote(10_320, '2027-01')).toBe('2027년 최저임금은 시간당 10,700원입니다.')
+    expect(minWageNote(10_700, '2027-01')).toBeNull()
+  })
+
+  it('금액을 모르는 해는 알리지 않는다', () => {
+    expect(minWageNote(1, '2099-01')).toBeNull()
+  })
+})
+
+describe('기다리는 휴가 신청 수', () => {
+  it('근무지·달마다 온 수를 더한다. 모르면 null', () => {
+    const at = (month: string, count: number) => ({ worksiteId: 'w1', worksiteName: '가 식당', month, count })
+    expect(pendingChangeCount([at('2026-12', 2), at('2027-01', 1)])).toBe(3)
+    expect(pendingChangeCount([])).toBe(0)
+    expect(pendingChangeCount(null)).toBeNull()
+  })
+})
+
   it('금액·시간·날짜·달', () => {
     expect(won(1234000)).toBe('1,234,000원')
     expect(won(null)).toBe('—')

@@ -1,6 +1,6 @@
 <!-- HR 현장별 월 시급 영역 — 근무지 상세에서 그 현장의 급여월 기본 시급을 사유와 함께 정하고 이력을 본다 (/dbo/hr/query:rates, /dbo/hr/pay:set_rate) -->
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import type { HrRateSite } from '~/types/hr'
 import { isMaybeSaved } from '~/utils/managerKnowledge'
 
@@ -62,7 +62,20 @@ watch(month, () => {
   load()
 })
 
-async function save() {
+/** 최저임금보다 낮은 시급의 확인 창 — 막지 않고 저장 전에 대상·금액을 한 번 더 보인다(HR QA 2026-12-14 68행, `minWageNote`) */
+const lowRate = ref<{ lines: { label: string; value: string }[]; note: string } | null>(null)
+const lowRateOpen = computed({
+  get: () => !!lowRate.value,
+  set: (v: boolean) => {
+    if (!v) lowRate.value = null
+  },
+})
+function confirmLowRate() {
+  lowRate.value = null
+  save(true)
+}
+
+async function save(confirmed = false) {
   const target = site.value
   if (!target || saving.value || loading.value) return
   const won10 = parseRateWon(rateInput.value)
@@ -75,8 +88,21 @@ async function save() {
     formError.value = `설정·변경 사유를 1자 이상 ${REASON_MAX}자 이내로 입력해 주세요.`
     return
   }
-  saving.value = true
   formError.value = ''
+  const note = minWageNote(won10, month.value)
+  if (note && !confirmed) {
+    lowRate.value = {
+      lines: [
+        { label: '현장', value: target.worksiteName },
+        { label: '급여월', value: monthLabel(month.value) },
+        { label: '기본 시급', value: won(won10) },
+        { label: '사유', value: text },
+      ],
+      note,
+    }
+    return
+  }
+  saving.value = true
   try {
     await api.setRate({
       worksiteId: target.worksiteId,
@@ -143,7 +169,7 @@ onMounted(() => load())
       description="HR 근무지는 운영관리자가 「HR 설정」에서 켭니다."
     />
 
-    <form v-else-if="site" class="flex flex-col gap-4" @submit.prevent="save">
+    <form v-else-if="site" class="flex flex-col gap-4" @submit.prevent="save()">
       <p class="text-sm text-body">
         {{ monthLabel(month) }} 현재 기본 시급
         <span class="font-semibold text-ink tabular-nums">{{ site.current ? won(site.current.hourlyRateWon) : '미설정' }}</span>
@@ -170,5 +196,21 @@ onMounted(() => load())
         </ul>
       </div>
     </form>
+
+    <AppModal v-model:open="lowRateOpen" title="최저임금보다 낮은 시급입니다. 저장할까요?" width="max-w-md">
+      <div v-if="lowRate" class="space-y-3 text-sm text-body">
+        <dl class="flex flex-col gap-1.5 rounded-lg border border-hairline bg-surface-soft px-4 py-3">
+          <div v-for="line in lowRate.lines" :key="line.label" class="flex justify-between gap-3">
+            <dt class="shrink-0 text-muted">{{ line.label }}</dt>
+            <dd class="line-clamp-3 text-right font-medium break-all tabular-nums text-ink">{{ line.value }}</dd>
+          </div>
+        </dl>
+        <p>{{ lowRate.note }} 기관에서 확인한 시급이 맞을 때만 저장해 주세요.</p>
+      </div>
+      <template #footer>
+        <AppButton variant="outline" color="neutral" size="sm" @click="lowRate = null">다시 입력</AppButton>
+        <AppButton size="sm" @click="confirmLowRate">이 시급으로 저장</AppButton>
+      </template>
+    </AppModal>
   </div>
 </template>
