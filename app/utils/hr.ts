@@ -351,6 +351,15 @@ export function withdrawnBySenior(r: HrScheduleRequest): boolean {
   return r.status === 'cancelled' && r.kind === 'change' && r.cancelled_by === r.requested_by
 }
 
+/**
+ * 보완 안내 창의 「어르신이 고를 수 있는 날」(서버 `replacement_dates`, 오늘부터 30일). 담당이 앱에서 고를 수 없는 날을
+ * 안내하지 않게 한다(HR QA 2026-12-14 72행). 모르면(못 읽음·옛 서버) null
+ */
+export function replacementDaysText(dates: string[] | null): string | null {
+  if (!dates) return null
+  return dates.length ? dates.map(dayLabel).join(' · ') : '앞으로 30일 안에 고를 수 있는 날이 없습니다.'
+}
+
 /** 이 행에서 할 수 있는 처리. 서버 전이 조건과 같다(기다리는 변경만 승인·보완 안내, 기다림·승인은 취소) */
 export function scheduleActions(r: HrScheduleRequest): ('approve' | 'return' | 'cancel')[] {
   if (r.status === 'pending' && r.kind === 'change') return ['approve', 'return', 'cancel']

@@ -22,6 +22,7 @@ import {
   pickSite,
   payrollMonth,
   pendingChangeCount,
+  replacementDaysText,
   scheduleActions,
   scheduleLine,
   seoulDateOf,
@@ -145,6 +146,14 @@ describe('기다리는 휴가 신청 수', () => {
     expect(pendingChangeCount([at('2026-12', 2), at('2027-01', 1)])).toBe(3)
     expect(pendingChangeCount([])).toBe(0)
     expect(pendingChangeCount(null)).toBeNull()
+  })
+})
+
+describe('보완 안내용 고를 수 있는 날', () => {
+  it('날짜를 요일과 함께 잇고, 없으면 없다고 말한다. 모르면 null', () => {
+    expect(replacementDaysText(['2026-12-19', '2026-12-20'])).toBe('12/19(토) · 12/20(일)')
+    expect(replacementDaysText([])).toBe('앞으로 30일 안에 고를 수 있는 날이 없습니다.')
+    expect(replacementDaysText(null)).toBeNull()
   })
 })
 
