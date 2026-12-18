@@ -1,4 +1,4 @@
-<!-- HR 개인별 월 급여 — 급여 관리자가 현장·급여월의 명단마다 확인 근무·지급 예상액·급여 준비 상태를 보고 개인 상세로 간다 (/dbo/hr/query:payroll_month) -->
+<!-- HR 개인별 월 급여 — 급여 관리자가 현장·급여월의 명단마다 확인 근무·지급 예상액·급여 준비 상태를 보고 개인 상세로 가고, 엑셀(급여대장·지급·공제 항목)로 받는다 (/dbo/hr/query:payroll_month) -->
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import type { HrPayrollRow } from '~/types/hr'
@@ -38,6 +38,18 @@ const columns: Column[] = [
   { key: 'state', label: '상태' },
 ]
 const tableRows = computed(() => (rows.value ?? []).map((r) => ({ ...r, site: site.value?.label ?? '' })))
+
+const toast = useToast()
+/** 보고 있는 현장·달의 목록을 엑셀로 — 첫 시트 급여대장, 둘째 시트 지급·공제 항목(HR QA 2026-12-14 67행) */
+function exportExcel() {
+  if (!rows.value?.length || !site.value) return
+  try {
+    downloadWorkbook(payrollExcelFileName(site.value.label, month.value), payrollExcelSheets(rows.value))
+  } catch (e) {
+    console.error('[hr] 개인별 월 급여 엑셀 실패', e)
+    toast.add({ title: '엑셀 내보내기 실패', description: e instanceof Error ? e.message : undefined, color: 'error' })
+  }
+}
 
 /** 조회 순번 — 현장·달을 빨리 바꿔도 마지막 조회만 반영한다 */
 let sequence = 0
@@ -155,6 +167,9 @@ onMounted(async () => {
           <PillSelect v-model="month" :options="months" />
           <PillSelect v-model="worksiteId" :options="sites" />
           <AppButton variant="outline" :loading="loading" @click="refresh">새로고침</AppButton>
+          <AppButton variant="outline" color="neutral" icon="i-lucide-download" :disabled="!rows?.length || loading" @click="exportExcel">
+            엑셀 다운로드
+          </AppButton>
         </div>
         <p class="text-sm text-muted">
           사람마다 출결 확인 → 지급·공제 확인 → 명세서와 함께 확정합니다. 지급 예상액은 확정할 수 있는 상태에서만 보이고, 확정한 달은 확정액입니다.
