@@ -12,7 +12,8 @@ const blank = (v: number | string | null | undefined) => (v === null || v === un
 
 /**
  * 첫 시트 「급여대장」은 사람마다 한 줄, 둘째 시트 「지급·공제 항목」은 항목마다 한 줄이다. 금액은 숫자 칸이라 엑셀에서
- * 바로 더할 수 있다. 확정이면 실수령은 확정액이다(목록의 지급 예상액과 같다)
+ * 바로 더할 수 있다. 실수령은 목록의 지급 예상액과 같다(확정이면 확정액). 확정본이 있으면 그 금액은 「확정 실수령」에 따로 둔다 —
+ * 확정 뒤 바뀐 줄에서 판·지급일만 남고 실제 확정액이 빠지지 않게(화면도 두 금액을 함께 보인다)
  */
 export function payrollExcelSheets(rows: HrPayrollRow[]): ExcelSheet[] {
   const ledger = rows.map((r) => {
@@ -29,6 +30,7 @@ export function payrollExcelSheets(rows: HrPayrollRow[]): ExcelSheet[] {
       deduction: amount(r.deductionWon),
       gross: amount(r.grossWon),
       net: r.state === 'confirmed' ? blank(r.confirmation?.netWon) : amount(r.netWon),
+      confirmedNet: blank(r.confirmation?.netWon),
       revision: blank(r.confirmation?.revision),
       payDate: blank(r.confirmation?.payDate),
       confirmedAt: excelStamp(r.confirmation?.confirmedAt),
@@ -59,6 +61,7 @@ export function payrollExcelSheets(rows: HrPayrollRow[]): ExcelSheet[] {
         { key: 'deduction', label: '공제' },
         { key: 'gross', label: '지급 총액' },
         { key: 'net', label: '실수령' },
+        { key: 'confirmedNet', label: '확정 실수령' },
         { key: 'revision', label: '확정 판' },
         { key: 'payDate', label: '지급일' },
         { key: 'confirmedAt', label: '확정 시각' },

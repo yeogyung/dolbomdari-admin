@@ -616,7 +616,6 @@ describe('급여 목록·상세 표기', () => {
   })
 })
 
-// HR QA 2026-12-14 26·29행 — 확정은 되돌릴 수 없어 마지막 확인창을 거치고, 교체는 완료 문구를 가른다
 describe('개인별 월 급여 엑셀(HR QA 67행)', () => {
   const confirmation = { id: 'c1', revision: 2, netWon: 745000, payDate: '2026-12-05', confirmedAt: '2026-12-04T01:30:00Z' }
   const row = (name: string, over: Partial<HrPersonMonth> = {}) => ({ ...month(over), directoryId: `d-${name}`, name })
@@ -629,6 +628,8 @@ describe('개인별 월 급여 엑셀(HR QA 67행)', () => {
     }),
     row('박다', { state: 'items_needed', items: [], additionWon: 0, grossWon: 720000, netWon: 720000 }),
     row('최라', { state: 'attendance_needed', recognizedMinutes: null, basePayWon: null, grossWon: null, netWon: null, items: [] }),
+    row('정마', { state: 'changed_after_confirm', confirmation, items: [], additionWon: 40000, grossWon: 760000, netWon: 760000 }),
+    row('한바', { state: 'attendance_needed', confirmation, recognizedMinutes: null, basePayWon: null, grossWon: null, netWon: null, items: [] }),
   ]
   const [ledger, items] = payrollExcelSheets(rows)
 
@@ -640,13 +641,21 @@ describe('개인별 월 급여 엑셀(HR QA 67행)', () => {
       base: 720000, addition: 10000, deduction: 0, gross: 730000, net: 730000, revision: '', payDate: '',
     })
     // 확정이면 실수령은 확정액, 확정 판·지급일·확정 시각(서울)이 붙는다
-    expect(byName['이나']).toMatchObject({ state: '확정', net: 745000, revision: 2, payDate: '2026-12-05', confirmedAt: '2026-12-04 10:30' })
+    expect(byName['김가']).toMatchObject({ confirmedNet: '' })
+    expect(byName['이나']).toMatchObject({
+      state: '확정', net: 745000, confirmedNet: 745000, revision: 2, payDate: '2026-12-05', confirmedAt: '2026-12-04 10:30',
+    })
+    // 확정 뒤 바뀌면 화면처럼 두 금액을 다 싣는다 — 실수령은 다시 계산한 값, 확정 실수령은 시니어가 앱에서 보는 확정본 값
+    expect(byName['정마']).toMatchObject({ state: '확정 후 변경', net: 760000, confirmedNet: 745000, revision: 2, payDate: '2026-12-05' })
+    // 확인 전이어도 확정본이 있으면 그 확정액은 남긴다
+    expect(byName['한바']).toMatchObject({ net: '', confirmedNet: 745000, revision: 2 })
     // 항목 확인 전 — 인정 시간·시급은 사실이라 두고 금액은 비운다(0원이나 확정 금액처럼 보이지 않게)
     expect(byName['박다']).toMatchObject({ state: '지급·공제 확인 필요', minutes: 3600, base: '', gross: '', net: '' })
     expect(byName['최라']).toMatchObject({ state: '출결 보완 필요', hours: '', minutes: '', net: '' })
     // 머리글은 화면 말 그대로
     expect(ledger!.columns.map((c) => c.label)).toEqual([
-      '이름', '상태', '인정 시간', '인정 분', '시급', '기본급', '추가 지급', '공제', '지급 총액', '실수령', '확정 판', '지급일', '확정 시각',
+      '이름', '상태', '인정 시간', '인정 분', '시급', '기본급', '추가 지급', '공제', '지급 총액', '실수령',
+      '확정 실수령', '확정 판', '지급일', '확정 시각',
     ])
   })
 
@@ -665,6 +674,7 @@ describe('개인별 월 급여 엑셀(HR QA 67행)', () => {
   })
 })
 
+// HR QA 2026-12-14 26·29행 — 확정은 되돌릴 수 없어 마지막 확인창을 거치고, 교체는 완료 문구를 가른다
 describe('확정 마지막 확인과 완료 문구', () => {
   const who = { name: '정미숙', worksiteName: '예시 식당', month: '2026-11' }
 
