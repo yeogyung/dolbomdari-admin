@@ -147,12 +147,11 @@ export function useDboAdmin() {
     /* 어드민 계정 — master 전용 */
     listAccounts: () => req<{ items: AdminAccount[] }>('/accounts'),
     createAccount: (body: {
-      email: string
-      password: string
+      phone: string
       name: string
       role: AdminRole
       worksiteId?: string | null
-    }) => req<{ directoryId: string; profileId: string }>('/accounts', { method: 'POST', body }),
+    }) => req<{ directoryId: string }>('/accounts', { method: 'POST', body }),
     updateAccount: (
       id: string,
       body: { name?: string; worksiteId?: string | null; status?: LifeStatus },

@@ -1,6 +1,6 @@
 <!-- HR 현장별 월 시급 영역 — 근무지 상세에서 그 현장의 급여월 기본 시급을 사유와 함께 정하고 이력을 본다 (/dbo/hr/query:rates, /dbo/hr/pay:set_rate) -->
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import type { HrRateSite } from '~/types/hr'
 import { isMaybeSaved } from '~/utils/managerKnowledge'
 
@@ -26,13 +26,16 @@ const rateInput = ref<string | number>('')
 const reason = ref('')
 const saving = ref(false)
 const formError = ref('')
-/** 저장 중에 화면을 떠나면 실패·응답 유실 안내(`formError`)를 볼 곳이 없다 — 끝날 때까지 막는다 */
+/** 지난 저장의 결과 안내(응답 유실 · 먼저 바뀜 · 실패). 입력 오류(`formError`)와 달리 실제로 다시 보낼 때만 지운다 — 확인 창을 열었다 취소해도 남는다 */
+const notice = ref('')
+/** 저장 중에 화면을 떠나면 실패·응답 유실 안내(`notice`)를 볼 곳이 없다 — 끝날 때까지 막는다 */
 useBusyLeaveGuard(saving)
 
 function resetForm() {
   rateInput.value = site.value?.current ? String(site.value.current.hourlyRateWon) : ''
   reason.value = ''
   formError.value = ''
+  notice.value = ''
 }
 
 /** 조회 순번 — 달을 빨리 바꿔도 마지막 조회만 반영한다 */
@@ -62,7 +65,20 @@ watch(month, () => {
   load()
 })
 
-async function save() {
+/** 최저임금보다 낮은 시급의 확인 창 — 막지 않고 저장 전에 대상·금액을 한 번 더 보인다(HR QA 2026-12-14 68행, `minWageNote`) */
+const lowRate = ref<{ lines: { label: string; value: string }[]; note: string } | null>(null)
+const lowRateOpen = computed({
+  get: () => !!lowRate.value,
+  set: (v: boolean) => {
+    if (!v) lowRate.value = null
+  },
+})
+function confirmLowRate() {
+  lowRate.value = null
+  save(true)
+}
+
+async function save(confirmed = false) {
   const target = site.value
   if (!target || saving.value || loading.value) return
   const won10 = parseRateWon(rateInput.value)
@@ -75,8 +91,22 @@ async function save() {
     formError.value = `설정·변경 사유를 1자 이상 ${REASON_MAX}자 이내로 입력해 주세요.`
     return
   }
-  saving.value = true
   formError.value = ''
+  const note = minWageNote(won10, month.value)
+  if (note && !confirmed) {
+    lowRate.value = {
+      lines: [
+        { label: '현장', value: target.worksiteName },
+        { label: '급여월', value: monthLabel(month.value) },
+        { label: '기본 시급', value: won(won10) },
+        { label: '사유', value: text },
+      ],
+      note,
+    }
+    return
+  }
+  saving.value = true
+  notice.value = ''
   try {
     await api.setRate({
       worksiteId: target.worksiteId,
@@ -95,7 +125,7 @@ async function save() {
     if (isMaybeSaved(e)) {
       // 응답을 잃었다 — 저장됐는지 모른다. 최신 값을 읽어 두면 다시 저장할 때 막히지 않는다(입력은 둔다)
       await load(true)
-      formError.value = '월 시급을 저장했는지 확인하지 못했습니다. 최신 값을 다시 읽으니 아래 이력 맨 위가 방금 넣은 값이면 저장된 것입니다. 아니면 다시 저장해 주세요.'
+      notice.value = '월 시급을 저장했는지 확인하지 못했습니다. 최신 값을 다시 읽으니 아래 이력 맨 위가 방금 넣은 값이면 저장된 것입니다. 아니면 다시 저장해 주세요.'
       return
     }
     if (stale) {
@@ -108,11 +138,11 @@ async function save() {
       }
       // 지금 값이 넣은 값과 같으면 앞서 응답을 잃은 저장이 들어갔거나 다른 사람이 같은 값을 넣은 것이다
       if (now.current?.hourlyRateWon === won10) {
-        formError.value = `이미 ${won(won10)}으로 저장돼 있습니다. 아래 이력을 확인해 주세요.`
+        notice.value = `이미 ${won(won10)}으로 저장돼 있습니다. 아래 이력을 확인해 주세요.`
         return
       }
     }
-    formError.value = stale ? STALE_TEXT : message
+    notice.value = stale ? STALE_TEXT : message
   } finally {
     saving.value = false
   }
@@ -143,7 +173,7 @@ onMounted(() => load())
       description="HR 근무지는 운영관리자가 「HR 설정」에서 켭니다."
     />
 
-    <form v-else-if="site" class="flex flex-col gap-4" @submit.prevent="save">
+    <form v-else-if="site" class="flex flex-col gap-4" @submit.prevent="save()">
       <p class="text-sm text-body">
         {{ monthLabel(month) }} 현재 기본 시급
         <span class="font-semibold text-ink tabular-nums">{{ site.current ? won(site.current.hourlyRateWon) : '미설정' }}</span>
@@ -155,6 +185,7 @@ onMounted(() => load())
         <AppTextarea v-model="reason" :rows="3" :maxlength="REASON_MAX" />
       </FormField>
       <p class="text-xs text-muted">해당 월·현장에 배정된 근로자에게 기본 적용 · 이미 확정한 급여는 자동 변경 없음</p>
+      <p v-if="notice" role="alert" class="text-sm text-red-600">{{ notice }}</p>
       <p v-if="formError" role="alert" class="text-sm text-red-600">{{ formError }}</p>
       <div><AppButton type="submit" :loading="saving" :disabled="loading">월 시급 저장</AppButton></div>
 
@@ -165,10 +196,26 @@ onMounted(() => load())
           <li v-for="h in site.history" :key="h.id" class="flex flex-col gap-0.5 py-2">
             <span class="font-semibold text-body tabular-nums">{{ won(h.hourlyRateWon) }}</span>
             <span class="text-body">{{ h.reason }}</span>
-            <span class="text-xs text-muted">{{ fmtDateTime(h.setAt) }}</span>
+            <span class="text-xs text-muted tabular-nums">{{ fmtDateTime(h.setAt) }} · {{ h.setByName ?? '—' }}</span>
           </li>
         </ul>
       </div>
     </form>
+
+    <AppModal v-model:open="lowRateOpen" title="최저임금보다 낮은 시급입니다. 저장할까요?" width="max-w-md">
+      <div v-if="lowRate" class="space-y-3 text-sm text-body">
+        <dl class="flex flex-col gap-1.5 rounded-lg border border-hairline bg-surface-soft px-4 py-3">
+          <div v-for="line in lowRate.lines" :key="line.label" class="flex justify-between gap-3">
+            <dt class="shrink-0 text-muted">{{ line.label }}</dt>
+            <dd class="line-clamp-3 text-right font-medium break-all tabular-nums text-ink">{{ line.value }}</dd>
+          </div>
+        </dl>
+        <p>{{ lowRate.note }} 기관에서 확인한 시급이 맞을 때만 저장해 주세요.</p>
+      </div>
+      <template #footer>
+        <AppButton variant="outline" color="neutral" size="sm" @click="lowRate = null">다시 입력</AppButton>
+        <AppButton size="sm" @click="confirmLowRate">이 시급으로 저장</AppButton>
+      </template>
+    </AppModal>
   </div>
 </template>

@@ -11,6 +11,14 @@ export interface HrAccess {
   permission: HrPermission
 }
 
+/** `query:pending_changes` — 내가 처리할 수 있는 기다리는 휴가 신청 수. 근무지·쉬는 날의 달(`YYYY-MM`)마다 한 줄 */
+export interface HrPendingChange {
+  worksiteId: string
+  worksiteName: string
+  month: string
+  count: number
+}
+
 export type HrRequestStatus = 'pending' | 'approved' | 'returned' | 'cancelled'
 
 /** 근무일 변경(시니어 신청)·출근 중단(담당 기록) — `dbo_hr_schedule_requests` 행 그대로 */
@@ -103,6 +111,8 @@ export interface HrDay {
 export interface HrPerson {
   id: string
   name: string
+  /** 전화번호 뒤 4자리 — 동명이인 구분(HR QA 2026-12-14 52행). 번호가 없거나 옛 서버면 없다 */
+  phoneTail?: string | null
 }
 
 export interface HrWorksiteMonth {
@@ -118,6 +128,8 @@ export interface HrRate {
   hourlyRateWon: number
   reason: string
   setBy: string
+  /** 저장한 사람 이름(HR QA 2026-12-14 8행). 프로필이 없거나 옛 서버면 없다 */
+  setByName?: string | null
   setAt: string
 }
 
@@ -261,6 +273,8 @@ export interface HrSetupPerson {
   worksite_id: string | null
   /** false 면 권한이 있어도 HR 처리가 막힌다(명부 종료·역할 불일치) */
   active: boolean
+  /** 전화번호 뒤 4자리 — 이름이 같은 계정 구분(HR QA 2026-12-14 49행). 번호가 없거나 옛 서버면 없다 */
+  phone_tail?: string | null
 }
 
 export interface HrSetup {

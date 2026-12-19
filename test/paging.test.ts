@@ -1,6 +1,6 @@
 // 서버 페이지 상한(100)을 넘는 목록을 끝까지, 빠짐없이 이어 받는지
 import { describe, expect, it } from 'vitest'
-import { fetchAllPages } from '../app/utils/paging'
+import { fetchAllPages, pageSlice } from '../app/utils/paging'
 
 type Row = { id: number }
 const source: Row[] = Array.from({ length: 292 }, (_, i) => ({ id: i }))
@@ -39,5 +39,19 @@ describe('fetchAllPages', () => {
     await expect(
       fetchAllPages(async (page) => ({ items: pages[page - 1]!, total: 4 }), byId, 2),
     ).rejects.toThrow('incomplete_list')
+  })
+})
+
+describe('pageSlice', () => {
+  const rows = Array.from({ length: 45 }, (_, i) => i + 1)
+
+  it('그 쪽의 행만 준다', () => {
+    expect(pageSlice(rows, 1, 20).rows).toEqual(rows.slice(0, 20))
+    expect(pageSlice(rows, 3, 20)).toEqual({ page: 3, rows: [41, 42, 43, 44, 45] })
+  })
+
+  it('줄어든 목록에서 없는 쪽이면 마지막 쪽을 준다 — 빈 화면이 되지 않는다', () => {
+    expect(pageSlice(rows.slice(0, 40), 3, 20)).toEqual({ page: 2, rows: rows.slice(20, 40) })
+    expect(pageSlice([], 3, 20)).toEqual({ page: 1, rows: [] })
   })
 })

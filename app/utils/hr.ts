@@ -1,5 +1,5 @@
 // HR 어드민 공용 유틸 — 오류 문구, 금액·시간·날짜 표기, 권한으로 고를 근무지·기관, 신청 상태 표기
-import type { HrAccess, HrPermission, HrRequestStatus, HrScheduleRequest } from '~/types/hr'
+import type { HrAccess, HrPendingChange, HrPermission, HrRequestStatus, HrScheduleRequest } from '~/types/hr'
 import { NotSentError } from './managerKnowledge'
 
 /** 서버 HR 함수가 내는 오류 코드(`hr_*`)의 뜻. 서버 RPC 의 raise 문구와 같은 이름이다 */
@@ -10,7 +10,7 @@ export const HR_ERROR_TEXT: Record<string, string> = {
   hr_invalid_action: '서버가 모르는 처리입니다. 서버 배포 상태를 확인해 주세요.',
   hr_invalid_schedule_transition: '이미 처리된 신청입니다. 새로고침해 주세요.',
   hr_replacement_date_unavailable:
-    '승인할 수 없는 날입니다. 원래 날이나 대신 날이 이미 지났거나, 원래 근무가 이미 처리됐거나 출결이 있거나, 대신 날이 명단 기간 밖이거나 다른 근무·배정이 있습니다. 보완 안내로 돌려보내 주세요.',
+    '승인할 수 없는 날입니다. 원래 날이나 대신 날이 이미 지났거나, 원래 근무가 이미 처리됐거나 출결이 있거나, 대신 날이 명단 기간 밖이거나 근무지 휴무일이거나 다른 근무·배정이 있습니다. 보완 안내로 돌려보내 주세요.',
   hr_replacement_already_recorded: '대신 활동한 날에 이미 출결이나 검토 기록이 있어 취소할 수 없습니다.',
   hr_invalid_suspension: '출근 중단 기간은 14일 이내여야 하고, 그 기간에 이 근무지 명단에 있는 분이어야 합니다.',
   hr_active_suspension: '이 기간과 겹치는 출근 중단 기록이 이미 있습니다. 창을 닫고 목록에서 기존 기록을 확인해 주세요.',
@@ -84,6 +84,7 @@ export function statementStorageMessage(e: unknown): string {
 /** HR 설정(dbo-admin) 오류 코드의 뜻 */
 export const HR_SETUP_ERROR_TEXT: Record<string, string> = {
   in_use: '권한이나 기록이 걸려 있어 지울 수 없습니다.',
+  name_taken: '같은 이름의 기관이 이미 있습니다. 다른 이름으로 입력해 주세요.',
   already_hr_worksite: '이미 HR 근무지입니다.',
   program_mismatch: '근무지에 적힌 사업과 다른 사업입니다. 근무지의 사업을 고르세요.',
   worksite_ended: '종료된 근무지입니다.',
@@ -169,6 +170,22 @@ export function parseRateWon(v: unknown): number | null {
   return n !== null && n >= 1 && n <= 10_000_000 ? n : null
 }
 
+/**
+ * 해마다 고시되는 최저임금(시간급, 원). 새해 금액은 전해 8월에 고용노동부가 고시한다 — 고시되면 한 줄을 더한다.
+ * 2027년은 2026-08-05 고시
+ */
+const MIN_HOURLY_WAGE: Record<string, number> = { 2026: 10_320, 2027: 10_700 }
+
+/**
+ * 시급이 급여월이 든 해의 최저임금보다 낮으면 그 금액을 알리는 문구, 아니면 null. 금액을 모르는 해도 null 이다.
+ * 저장을 막지는 않는다 — 시급은 기관 확인값이고 법 적용은 자동으로 판정하지 않는다(기획서). 오타를 저장 전에 한 번 더 보게 할 뿐이다
+ */
+export function minWageNote(hourlyRateWon: number, month: string): string | null {
+  const year = month.slice(0, 4)
+  const min = MIN_HOURLY_WAGE[year]
+  return min !== undefined && hourlyRateWon < min ? `${year}년 최저임금은 시간당 ${won(min)}입니다.` : null
+}
+
 /** 'YYYY-MM' → 서버가 받는 달 첫날 'YYYY-MM-01' */
 export function payrollMonth(month: string): string {
   return `${month.slice(0, 7)}-01`
@@ -220,6 +237,11 @@ export function pickSite(sites: { value: string }[], wanted: string, partial: bo
   return sites[0]?.value ?? ''
 }
 
+/** 기다리는 휴가 신청 수의 합 — 메뉴·탭 배지. 아직 모르면(못 읽음·옛 서버) null */
+export function pendingChangeCount(items: HrPendingChange[] | null): number | null {
+  return items && items.reduce((sum, i) => sum + i.count, 0)
+}
+
 // ── 기획서 위치로 옮긴 HR 일(2026-12-06) — 받는 화면이 같은 이름의 `useListQuery` 칸으로 읽는다
 
 /** 출결 확인 — 출퇴근 기록의 「출결 확인」 탭(기획서 「기존 출결 메뉴에서 현장·날짜 선택」) */
@@ -230,6 +252,14 @@ export function hrAttendanceLink(worksiteId: string, month: string) {
 /** 근무일 변경 — 근무표의 「근무일 변경」 탭 */
 export function hrScheduleLink(worksiteId: string, month: string) {
   return { path: '/senior/roster', query: { tab: 'schedule', hrWorksite: worksiteId, hrMonth: month } }
+}
+
+/**
+ * 사람 이름 + 전화번호 뒤 4자리(HR QA 2026-12-14 49·52행) — 이름이 같은 사람을 가른다. 서버가 번호 전체 대신 뒤 4자리만 준다.
+ * 번호가 없거나 옛 서버라 칸이 없으면 이름만
+ */
+export function withPhoneTail(name: string, tail: string | null | undefined): string {
+  return tail ? `${name} (${tail})` : name
 }
 
 /** 현장별 월 시급 — 그 근무지 상세의 월 시급 카드, 그 달로(기획서 「기존 현장 관리에서 현장을 선택한 뒤 월 시급 영역으로 진입」) */
@@ -319,6 +349,15 @@ export function scheduleLine(r: HrScheduleRequest): string {
 /** 시니어가 스스로 거둔 신청인가 — 서버는 거둔 사람을 `cancelled_by` 에 남긴다 */
 export function withdrawnBySenior(r: HrScheduleRequest): boolean {
   return r.status === 'cancelled' && r.kind === 'change' && r.cancelled_by === r.requested_by
+}
+
+/**
+ * 보완 안내 창의 「어르신이 고를 수 있는 날」(서버 `replacement_dates`, 오늘부터 30일). 담당이 앱에서 고를 수 없는 날을
+ * 안내하지 않게 한다(HR QA 2026-12-14 72행). 모르면(못 읽음·옛 서버) null
+ */
+export function replacementDaysText(dates: string[] | null): string | null {
+  if (!dates) return null
+  return dates.length ? dates.map(dayLabel).join(' · ') : '앞으로 30일 안에 고를 수 있는 날이 없습니다.'
 }
 
 /** 이 행에서 할 수 있는 처리. 서버 전이 조건과 같다(기다리는 변경만 승인·보완 안내, 기다림·승인은 취소) */

@@ -47,6 +47,9 @@ const tab = lq.tab
 const hrWorksite = lq.hrWorksite
 const hrMonth = lq.hrMonth
 const hrAccess = useHrAccess()
+/** 탭의 기다리는 휴가 신청 수 — 사이드바가 읽어 두고 탭 안에서 처리하면 다시 센다(`HrWorksiteMonth`) */
+const pendingChanges = useHrPendingChanges()
+const scheduleBadge = computed(() => pendingBadge(pendingChanges.count.value))
 const showSchedule = computed(() => tab.value === 'schedule' && !!me.value && hrWorkVisible(me.value.role, hrAccess.access.value))
 const worksiteId = lq.worksite
 const view = lq.view
@@ -475,6 +478,13 @@ async function removeAssign(row: RosterRow) {
         @click="tab = 'schedule'"
       >
         근무일 변경
+        <span
+          v-if="scheduleBadge"
+          class="rounded-full bg-down-soft px-2 py-0.5 text-[11px] font-semibold text-down tabular-nums"
+          :aria-label="`기다리는 휴가 신청 ${scheduleBadge}건`"
+        >
+          {{ scheduleBadge }}
+        </span>
       </AppButton>
     </div>
 

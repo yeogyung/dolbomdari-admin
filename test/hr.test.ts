@@ -10,15 +10,19 @@ import {
   hrRateLink,
   hrScheduleLink,
   monthFromQuery,
+  withPhoneTail,
   hrSetupErrorMessage,
   hrSetupUnsupported,
   institutionsWith,
+  minWageNote,
   minutesText,
   parseRateWon,
   monthEnd,
   operatorSites,
   pickSite,
   payrollMonth,
+  pendingChangeCount,
+  replacementDaysText,
   scheduleActions,
   scheduleLine,
   seoulDateOf,
@@ -40,6 +44,8 @@ import {
   basePay,
   basePayLine,
   canConfirm,
+  confirmAsk,
+  confirmDoneText,
   confirmExpected,
   confirmKey,
   expectedPayText,
@@ -50,6 +56,7 @@ import {
   parseAmountWon,
   statementFileError,
 } from '../app/utils/hrPay'
+import { payrollExcelFileName, payrollExcelSheets } from '../app/utils/hrPayExcel'
 import { NotSentError } from '../app/utils/managerKnowledge'
 
 
@@ -113,9 +120,41 @@ describe('오류 문구', () => {
 
   it('설정 오류 — 코드의 뜻, 403 은 master 안내, 경로가 없는 옛 서버는 따로 가린다', () => {
     expect(hrSetupErrorMessage({ status: 409, data: { error: 'in_use' } })).toContain('지울 수 없습니다')
+    expect(hrSetupErrorMessage({ status: 409, data: { error: 'name_taken' } })).toContain('같은 이름')
     expect(hrSetupErrorMessage({ status: 403, data: { error: 'forbidden' } })).toContain('master')
     expect(hrSetupUnsupported({ status: 404, data: { error: 'not_found' } })).toBe(true)
     expect(hrSetupUnsupported({ status: 404, data: { error: 'institution_not_found' } })).toBe(false)
+  })
+})
+
+describe('최저임금보다 낮은 시급 알림', () => {
+  it('급여월이 든 해의 최저임금보다 낮을 때만 그 금액을 알린다', () => {
+    expect(minWageNote(10_319, '2026-12')).toBe('2026년 최저임금은 시간당 10,320원입니다.')
+    expect(minWageNote(10_320, '2026-12')).toBeNull()
+    // 해가 바뀌면 같은 시급도 낮은 값이 된다
+    expect(minWageNote(10_320, '2027-01')).toBe('2027년 최저임금은 시간당 10,700원입니다.')
+    expect(minWageNote(10_700, '2027-01')).toBeNull()
+  })
+
+  it('금액을 모르는 해는 알리지 않는다', () => {
+    expect(minWageNote(1, '2099-01')).toBeNull()
+  })
+})
+
+describe('기다리는 휴가 신청 수', () => {
+  it('근무지·달마다 온 수를 더한다. 모르면 null', () => {
+    const at = (month: string, count: number) => ({ worksiteId: 'w1', worksiteName: '가 식당', month, count })
+    expect(pendingChangeCount([at('2026-12', 2), at('2027-01', 1)])).toBe(3)
+    expect(pendingChangeCount([])).toBe(0)
+    expect(pendingChangeCount(null)).toBeNull()
+  })
+})
+
+describe('보완 안내용 고를 수 있는 날', () => {
+  it('날짜를 요일과 함께 잇고, 없으면 없다고 말한다. 모르면 null', () => {
+    expect(replacementDaysText(['2026-12-19', '2026-12-20'])).toBe('12/19(토) · 12/20(일)')
+    expect(replacementDaysText([])).toBe('앞으로 30일 안에 고를 수 있는 날이 없습니다.')
+    expect(replacementDaysText(null)).toBeNull()
   })
 })
 
@@ -574,5 +613,114 @@ describe('급여 목록·상세 표기', () => {
     const two = { confirmation: { ...confirmation, id: 'c2', revision: 2 }, confirmations: [{ id: 'c2' }, { id: 'c1' }] }
     expect(isNewConfirmation('c1', two)).toBe(false)
     expect(isNewConfirmation('c3', two)).toBe(true)
+  })
+})
+
+describe('개인별 월 급여 엑셀(HR QA 67행)', () => {
+  const confirmation = { id: 'c1', revision: 2, netWon: 745000, payDate: '2026-12-05', confirmedAt: '2026-12-04T01:30:00Z' }
+  const row = (name: string, over: Partial<HrPersonMonth> = {}) => ({ ...month(over), directoryId: `d-${name}`, name })
+  const rows = [
+    row('김가'),
+    row('이나', {
+      state: 'confirmed',
+      confirmation,
+      items: [{ id: 'i-c', kind: 'deduction', label: '식대', amountWon: 5000, reason: '', createdAt: '2026-11-30T15:10:00Z' }],
+    }),
+    row('박다', { state: 'items_needed', items: [], additionWon: 0, grossWon: 720000, netWon: 720000 }),
+    row('최라', { state: 'attendance_needed', recognizedMinutes: null, basePayWon: null, grossWon: null, netWon: null, items: [] }),
+    row('정마', { state: 'changed_after_confirm', confirmation, items: [], additionWon: 40000, grossWon: 760000, netWon: 760000 }),
+    row('한바', { state: 'attendance_needed', confirmation, recognizedMinutes: null, basePayWon: null, grossWon: null, netWon: null, items: [] }),
+  ]
+  const [ledger, items] = payrollExcelSheets(rows)
+
+  it('급여대장 — 금액은 숫자 칸. 화면이 「확인 전」인 상태는 금액을 비운다', () => {
+    expect(ledger!.name).toBe('급여대장')
+    const byName = Object.fromEntries(ledger!.rows.map((r) => [r.name, r]))
+    expect(byName['김가']).toMatchObject({
+      state: '확인 중', hours: '60시간', minutes: 3600, rate: 12000,
+      base: 720000, addition: 10000, deduction: 0, gross: 730000, net: 730000, revision: '', payDate: '',
+    })
+    // 확정이면 실수령은 확정액, 확정 판·지급일·확정 시각(서울)이 붙는다
+    expect(byName['김가']).toMatchObject({ confirmedNet: '' })
+    expect(byName['이나']).toMatchObject({
+      state: '확정', net: 745000, confirmedNet: 745000, revision: 2, payDate: '2026-12-05', confirmedAt: '2026-12-04 10:30',
+    })
+    // 확정 뒤 바뀌면 화면처럼 두 금액을 다 싣는다 — 실수령은 다시 계산한 값, 확정 실수령은 시니어가 앱에서 보는 확정본 값
+    expect(byName['정마']).toMatchObject({ state: '확정 후 변경', net: 760000, confirmedNet: 745000, revision: 2, payDate: '2026-12-05' })
+    // 확인 전이어도 확정본이 있으면 그 확정액은 남긴다
+    expect(byName['한바']).toMatchObject({ net: '', confirmedNet: 745000, revision: 2 })
+    // 항목 확인 전 — 인정 시간·시급은 사실이라 두고 금액은 비운다(0원이나 확정 금액처럼 보이지 않게)
+    expect(byName['박다']).toMatchObject({ state: '지급·공제 확인 필요', minutes: 3600, base: '', gross: '', net: '' })
+    expect(byName['최라']).toMatchObject({ state: '출결 보완 필요', hours: '', minutes: '', net: '' })
+    // 머리글은 화면 말 그대로
+    expect(ledger!.columns.map((c) => c.label)).toEqual([
+      '이름', '상태', '인정 시간', '인정 분', '시급', '기본급', '추가 지급', '공제', '지급 총액', '실수령',
+      '확정 실수령', '확정 판', '지급일', '확정 시각',
+    ])
+  })
+
+  it('지급·공제 항목 — 사람마다 지금 들어 있는 항목 한 줄씩', () => {
+    expect(items!.name).toBe('지급·공제 항목')
+    expect(items!.rows).toEqual([
+      { name: '김가', kind: '지급', label: '교통비', amount: 10000, reason: '기관 확인', createdAt: '2026-11-30 09:00' },
+      { name: '이나', kind: '공제', label: '식대', amount: 5000, reason: '', createdAt: '2026-12-01 00:10' },
+    ])
+  })
+
+  it('파일 이름 — 현장·달을 넣고, 파일 이름에 못 쓰는 글자는 바꾼다', () => {
+    expect(payrollExcelFileName('가 식당/본점', '2026-11', new Date('2026-12-18T01:02:00Z'))).toBe(
+      '개인별월급여_가 식당_본점_2026년 11월_2612181002.xlsx',
+    )
+  })
+})
+
+// HR QA 2026-12-14 26·29행 — 확정은 되돌릴 수 없어 마지막 확인창을 거치고, 교체는 완료 문구를 가른다
+describe('확정 마지막 확인과 완료 문구', () => {
+  const who = { name: '정미숙', worksiteName: '예시 식당', month: '2026-11' }
+
+  it('첫 확정 — 대상·급여월·실수령액·지급일을 보이고 앱 공개·알림을 알린다', () => {
+    const ask = confirmAsk(month(), { payDate: '2026-12-15', reason: '' }, who)
+    expect(ask.title).toBe('급여를 확정하고 명세서를 게시할까요?')
+    expect(ask.lines).toEqual([
+      { label: '대상', value: '정미숙 · 예시 식당' },
+      { label: '급여월', value: '2026년 11월' },
+      { label: '실수령액', value: '730,000원' },
+      { label: '지급일', value: '2026.12.15' },
+    ])
+    expect(ask.notes.join(' ')).toContain('알림')
+    expect(ask.notes.join(' ')).toContain('지울 수 없')
+    expect(ask.action).toBe('확정·명세서 게시')
+  })
+
+  it('확정본 교체 — 교체 사유를 보이고 지금 판이 이력에 남는다고 알린다', () => {
+    const confirmation = { id: 'c2', revision: 2, netWon: 700000, payDate: '2026-12-01', confirmedAt: '2026-12-01T00:00:00Z' }
+    const ask = confirmAsk(
+      month({ state: 'changed_after_confirm', confirmation }),
+      { payDate: '2026-12-15', reason: ' 시급 정정 ' },
+      who,
+    )
+    expect(ask.title).toBe('확정본을 교체할까요?')
+    expect(ask.lines).toContainEqual({ label: '실수령액', value: '730,000원' })
+    expect(ask.lines).toContainEqual({ label: '교체 사유', value: '시급 정정' })
+    expect(ask.notes.join(' ')).toContain('2판')
+    expect(ask.action).toBe('확정본 교체')
+  })
+
+  it('완료 문구 — 첫 확정과 교체를 가른다', () => {
+    expect(confirmDoneText('정미숙', '2026-11', false)).toBe(
+      '정미숙 2026년 11월 급여를 확정하고 명세서를 게시했습니다. 시니어 앱 「내 급여」에 보입니다.',
+    )
+    expect(confirmDoneText('정미숙', '2026-11', true)).toBe(
+      '정미숙 2026년 11월 확정본을 교체했습니다. 시니어 앱 「내 급여」에 새 명세서가 보입니다.',
+    )
+  })
+})
+
+// HR QA 2026-12-14 49·52행 — 이름이 같은 사람을 가르려고 서버가 주는 전화번호 뒤 4자리를 붙인다
+describe('withPhoneTail', () => {
+  it('뒤 4자리가 있으면 이름 뒤 괄호에, 없으면(번호 없음 · 옛 서버) 이름만', () => {
+    expect(withPhoneTail('김영순', '5678')).toBe('김영순 (5678)')
+    expect(withPhoneTail('김영순', null)).toBe('김영순')
+    expect(withPhoneTail('김영순', undefined)).toBe('김영순')
   })
 })

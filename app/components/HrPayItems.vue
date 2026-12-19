@@ -28,6 +28,11 @@ const KIND_LABELS: Record<HrPayItem['kind'], string> = { addition: '추가 지�
 const emptyForm = () => ({ kind: null as HrPayItem['kind'] | null, label: '', amount: '' as string | number | null, reason: '' })
 const form = ref(emptyForm())
 const error = ref('')
+/**
+ * 입력 칸 검사 오류. 카드 맨 위(`error`)에 두면 폼(카드 맨 아래)에서 눌렀을 때 안 보여 아무 일도 없는 것처럼 보였다
+ * (HR QA 2026-12-14 57행) — 「항목 반영」 버튼 바로 위에 둔다
+ */
+const formError = ref('')
 /** 지금 처리 중인 항목 id(빼기)나 'add'·'none' */
 const working = ref<string | null>(null)
 
@@ -46,7 +51,7 @@ watch(
     if (!pending || !items.some((i) => i.id === pending!.id)) return
     pending = null
     form.value = emptyForm()
-    error.value = '응답은 받지 못했지만 항목이 들어갔습니다. 목록을 확인해 주세요.'
+    formError.value = '응답은 받지 못했지만 항목이 들어갔습니다. 목록을 확인해 주세요.'
   },
 )
 
@@ -55,12 +60,14 @@ async function run(what: string, task: () => Promise<void>) {
   busy.value = true
   working.value = what
   error.value = ''
+  formError.value = ''
   try {
     await task()
   } catch (e) {
-    // 요청 밖에서 난 예외(예: crypto.randomUUID 가 없는 브라우저) — 말없이 묻히지 않게
+    // 요청 밖에서 난 예외(예: crypto.randomUUID 가 없는 브라우저) — 말없이 묻히지 않게. 넣기는 폼 자리에 보인다
     console.error('[hr] payroll.items', e)
-    error.value = '처리하지 못했습니다.'
+    if (what === 'add') formError.value = '처리하지 못했습니다.'
+    else error.value = '처리하지 못했습니다.'
   } finally {
     busy.value = false
     working.value = null
@@ -72,7 +79,7 @@ function add() {
     const amountWon = parseAmountWon(form.value.amount)
     const problem = itemFormError({ kind: form.value.kind, label: form.value.label, amountWon, reason: form.value.reason })
     if (problem) {
-      error.value = problem
+      formError.value = problem
       return
     }
     const body = {
@@ -94,13 +101,13 @@ function add() {
         // 들어갔는지 모른다 — 폼과 보낸 id 를 둔다. 같은 내용으로 다시 누르면 같은 id 라 두 번 들어가지 않는다.
         // 다시 읽은 목록에 그 id 가 있으면 위 watch 가 폼을 비운다
         console.error('[hr] payroll.addItem', e)
-        error.value ='넣었는지 확인하지 못했습니다. 목록을 다시 읽으니 같은 항목이 있는지 확인해 주세요. 없으면 내용을 고치지 말고 다시 눌러 주세요.'
+        formError.value = '넣었는지 확인하지 못했습니다. 목록을 다시 읽으니 같은 항목이 있는지 확인해 주세요. 없으면 내용을 고치지 말고 다시 눌러 주세요.'
       } else if ((e as any)?.data?.error === 'hr_item_conflict') {
         pending = null
         console.error('[hr] payroll.addItem', e)
-        error.value = '같은 항목 번호로 다른 내용이 이미 있어 넣지 않았습니다. 목록을 다시 읽으니 확인한 뒤 다시 넣어 주세요.'
+        formError.value = '같은 항목 번호로 다른 내용이 이미 있어 넣지 않았습니다. 목록을 다시 읽으니 확인한 뒤 다시 넣어 주세요.'
       } else {
-        error.value = hrFail('payroll.addItem', e, '항목을 넣지 못했습니다.')
+        formError.value = hrFail('payroll.addItem', e, '항목을 넣지 못했습니다.')
       }
     }
     // 실패해도 다시 읽는다 — 응답만 잃은 항목이 목록에 보인다
@@ -192,6 +199,7 @@ function setNoItems(value: boolean) {
       <FormField label="사유·확인 근거" required class="sm:col-span-2">
         <AppTextarea v-model="form.reason" :rows="2" :maxlength="ITEM_REASON_MAX" :disabled="busy" />
       </FormField>
+      <p v-if="formError" role="alert" class="text-sm text-red-600 sm:col-span-2">{{ formError }}</p>
       <div class="sm:col-span-2">
         <AppButton type="submit" size="sm" :loading="working === 'add'" :disabled="busy">항목 반영</AppButton>
       </div>

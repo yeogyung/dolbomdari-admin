@@ -53,6 +53,35 @@ function openDecision(row: Row, action: Action) {
   note.value = ''
   decisionError.value = ''
   decision.value = { row, action }
+  if (action === 'return' && row.kind === 'change') loadReplacementDays(row.id)
+}
+
+/* ── 보완 안내 창의 「어르신이 고를 수 있는 날」(HR QA 2026-12-14 72행) */
+const replacementDays = ref<string[] | null>(null)
+const replacementLoading = ref(false)
+const replacementFailed = ref(false)
+const replacementText = computed(() => replacementDaysText(replacementDays.value))
+/** 창을 빨리 바꿔 열어도 마지막에 연 신청의 날만 보인다 */
+let replacementSeq = 0
+async function loadReplacementDays(requestId: string) {
+  const current = ++replacementSeq
+  replacementDays.value = null
+  replacementFailed.value = false
+  replacementLoading.value = true
+  try {
+    const dates = await api.replacementDates(requestId)
+    if (current === replacementSeq) replacementDays.value = dates
+  } catch (e: any) {
+    if (current !== replacementSeq) return
+    const status: number | undefined = e?.status ?? e?.statusCode
+    // 이 조회를 모르는 옛 서버(400)면 칸을 숨긴다. 그 밖의 오류는 알리되 보완 안내는 그대로 보낼 수 있다
+    if (status !== 400) {
+      replacementFailed.value = true
+      console.error('[hr] 고를 수 있는 날 조회 실패', requestId, e)
+    }
+  } finally {
+    if (current === replacementSeq) replacementLoading.value = false
+  }
 }
 
 async function submitDecision() {
@@ -214,6 +243,18 @@ const ACTION_LABEL: Record<Action, string> = { approve: '승인', return: '보�
         <p v-else-if="decision.action === 'cancel' && decision.row.status === 'approved' && decision.row.kind === 'change'" class="text-sm text-body">
           대신 활동할 날 근무를 취소하고 원래 날 근무를 되살립니다. 대신 날에 이미 출결이 있으면 취소할 수 없습니다.
         </p>
+        <div
+          v-if="decision.action === 'return' && decision.row.kind === 'change' && (replacementLoading || replacementFailed || replacementText)"
+          class="rounded-lg border border-hairline px-4 py-3 text-sm"
+        >
+          <p class="font-semibold text-ink">어르신이 대신 활동할 날로 고를 수 있는 날 (앞으로 30일)</p>
+          <p v-if="replacementLoading" class="mt-0.5 text-muted">불러오는 중…</p>
+          <p v-else-if="replacementFailed" role="alert" class="mt-0.5 text-red-600">
+            고를 수 있는 날을 불러오지 못했습니다. 보완 안내는 그대로 보낼 수 있습니다.
+          </p>
+          <p v-else class="mt-0.5 text-body tabular-nums">{{ replacementText }}</p>
+          <p class="mt-1 text-xs text-muted">평소 근무 요일, 이미 활동이 있는 날, 근무지 휴무일, 배정 기간 밖은 앱에서 고를 수 없어 뺐습니다.</p>
+        </div>
         <FormField
           :label="decision.action === 'approve' ? '메모' : decision.action === 'return' ? '보완 안내' : '취소 사유'"
           :required="decision.action !== 'approve'"
@@ -233,11 +274,15 @@ const ACTION_LABEL: Record<Action, string> = { approve: '승인', return: '보�
     <AppModal v-model:open="suspensionOpen" title="출근 중단 기록" width="max-w-lg" :before-close="() => !saving">
       <div class="space-y-4">
         <p class="text-sm text-body">
-          입원·요양처럼 증빙이 있는 쉼을 기록합니다. 기록하면 바로 승인으로 남고, 그 기간 근무는 출결 확인에서 [검토]로 「출근 중단」을 고릅니다. 한 번에 14일까지입니다.
+          입원·요양처럼 증빙이 있는 쉼을 기록합니다. 기록하면 바로 승인으로 남고, 그 기간에 출결 기록이 없는 날은 출결 확인에서 저절로 「중단」(0분)으로 처리됩니다. 한 번에 14일까지입니다.
         </p>
         <p v-if="suspensionError" role="alert" class="text-sm text-red-600">{{ suspensionError }}</p>
         <FormField label="시니어" required>
-          <SelectField v-model="suspension.directoryId" :options="data.roster.map((p) => ({ label: p.name, value: p.id }))" placeholder="시니어 고르기" />
+          <SelectField
+            v-model="suspension.directoryId"
+            :options="data.roster.map((p) => ({ label: withPhoneTail(p.name, p.phoneTail), value: p.id }))"
+            placeholder="시니어 고르기"
+          />
         </FormField>
         <div class="grid grid-cols-2 gap-3">
           <FormField label="시작일" required><DateField v-model="suspension.startDate" /></FormField>

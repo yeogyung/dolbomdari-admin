@@ -2,6 +2,7 @@
 import type {
   HrAccess,
   HrOutcome,
+  HrPendingChange,
   HrPayrollPerson,
   HrPayrollRow,
   HrRateRecord,
@@ -63,6 +64,9 @@ export function useHrApi() {
 
   return {
     access: () => query<HrAccess[]>('access'),
+    pendingChanges: () => query<HrPendingChange[]>('pending_changes'),
+    /** 보완 안내할 신청의 시니어가 대신 활동할 수 있는 날(오늘부터 30일, 승인 조건과 같다) */
+    replacementDates: (requestId: string) => query<string[]>('replacement_dates', { requestId }),
     worksiteMonth: (worksiteId: string, payrollMonth: string) =>
       query<HrWorksiteMonth>('worksite_month', { worksiteId, payrollMonth }),
     rates: (institutionId: string, payrollMonth: string) => query<HrRateSite[]>('rates', { institutionId, payrollMonth }),

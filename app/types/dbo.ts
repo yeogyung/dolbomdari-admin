@@ -107,6 +107,9 @@ export interface ListQuery {
 export interface AdminAccount {
   id: string
   name: string
+  /** 로그인 번호 — 어드민도 이 번호로 문자 인증한다. 옛 서버면 칸이 없다 */
+  phone?: string | null
+  /** 이메일 로그인 시절의 주소. 새로 발급하는 계정에는 없다 */
   email: string | null
   role: AdminRole
   worksite_id: string | null

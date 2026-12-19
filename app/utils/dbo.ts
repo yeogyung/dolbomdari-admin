@@ -159,17 +159,18 @@ export function shiftWorkedDuration(
 }
 
 /**
- * 「기록 수정」 저장 전 검사(QA 2026-10-14 6·7번). 칸 이름 → 안내 문구.
+ * 「기록 수정」 저장 전 검사(QA 2026-10-14 7번). 칸 이름 → 안내 문구.
  * 시각은 <input type="datetime-local"> 값이라 같은 형식끼리 문자열로 비교된다.
  * 날짜까지 들어 있어 자정을 넘긴 퇴근은 그대로 통과한다.
+ *
+ * 수정 사유는 선택이다(HR QA 2026-12-14 16행, 운영 요청 — 현장에서 출결만 빨리 고친다). 서버도 선택이고,
+ * 비우면 HR 근무지의 출결 확인에 「사유 없는 수정」으로 올라가 담당이 다시 본다(서버 `shift_states` 의 `no_memo`).
  */
 export function attendanceEditErrors(form: {
-  memo: string
   startedAt: string | null
   endedAt: string | null
-}): { memo?: string; endedAt?: string } {
-  const errors: { memo?: string; endedAt?: string } = {}
-  if (!form.memo.trim()) errors.memo = '수정 사유를 입력해 주세요.'
+}): { endedAt?: string } {
+  const errors: { endedAt?: string } = {}
   if (form.startedAt && form.endedAt && form.endedAt <= form.startedAt) {
     errors.endedAt = '퇴근 시각은 출근 시각보다 늦어야 합니다.'
   }

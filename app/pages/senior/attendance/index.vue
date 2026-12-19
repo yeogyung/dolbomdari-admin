@@ -253,7 +253,13 @@ const form = ref({
   memo: '',
 })
 
-const editErrors = ref<{ memo?: string; endedAt?: string }>({})
+const editErrors = ref<{ endedAt?: string }>({})
+/** 수정 사유는 선택이다(HR QA 2026-12-14 16행). 비우면 HR 근무지에서는 출결 확인에 다시 뜬다는 것을 알린다 */
+const editMemoHint = computed(() => {
+  const optional = '비워도 저장됩니다. HR 근무지는 비우면 출결 확인에 「사유 없는 수정」으로 올라갑니다.'
+  const prev = target.value ? attendanceOf(target.value)?.memo : null
+  return prev ? `이전 메모: ${prev} · ${optional}` : optional
+})
 
 /**
  * 창을 열 때 본 가장 최근 이력 id. 저장 직전에 다시 읽어 비교한다(QA 2026-11-02 ADM-02).
@@ -293,8 +299,8 @@ function openEdit(row: AttendanceShift) {
   target.value = row
   editBaseline.value = changesKnown.has(row.id) ? (changesByShift.value.get(row.id)?.[0]?.id ?? null) : undefined
   editVersion.value = attendanceVersion(row)
-  // 사유는 빈칸으로 시작한다. 이전 메모를 채워 두면 그대로 저장해도 필수 검사를
-  // 통과하고, 수정 이력에도 옛 사유가 이번 변경의 사유처럼 남는다(QA 2026-10-14 6번).
+  // 사유는 빈칸으로 시작한다. 이전 메모를 채워 두면 그대로 저장했을 때 수정 이력에 옛 사유가
+  // 이번 변경의 사유처럼 남고, HR 출결 확인도 사유 있는 담당 입력으로 본다(QA 2026-10-14 6번).
   form.value = {
     status: editDefaultStatus(row),
     startedAt: toLocalInput(rec?.started_at),
@@ -361,6 +367,12 @@ async function submitEdit() {
   if (!target.value) return
   editErrors.value = attendanceEditErrors(form.value)
   if (Object.keys(editErrors.value).length > 0) return
+  // 사유가 선택이 된 뒤로(HR QA 2026-12-14 16행) 그대로 [저장]도 눌린다. 그렇게 저장하면 이전 메모가 지워지고 QR 기록이
+  // 수기 수정으로 바뀌어 HR 근무는 출결 확인(사유 없는 수정)으로 돌아가므로, 바꾼 것이 없으면 보내지 않는다
+  if (editInitial.value && !formChanged(editInitial.value, form.value)) {
+    toast.add({ title: '바뀐 것이 없어 저장하지 않았습니다.', color: 'neutral' })
+    return
+  }
   saving.value = true
   const shiftId = target.value.id
   try {
@@ -966,12 +978,7 @@ onMounted(() => {
             <DateField v-model="form.endedAt" type="datetime-local" />
           </FormField>
         </div>
-        <FormField
-          label="수정 사유"
-          required
-          :hint="attendanceOf(target)?.memo ? `이전 메모: ${attendanceOf(target)?.memo}` : undefined"
-          :error="editErrors.memo"
-        >
+        <FormField label="수정 사유" :hint="editMemoHint">
           <AppTextarea v-model="form.memo" :rows="3" />
         </FormField>
         <p class="text-xs text-muted">

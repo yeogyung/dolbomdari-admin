@@ -485,3 +485,15 @@ PDF·PNG(여러 장은 세로로 이어 붙인 한 장)로 저장한다. 공개 
 - [x] 리뷰 에이전트(code-reviewer) — 중요 결함 없음
 - [x] 커밋
 - [ ] 배포(서버 dbo-admin 먼저, 다음 어드민 Netlify)는 사용자 확인 뒤
+
+## 어드민 계정 발급을 전화번호로 (2026-12-11)
+
+브랜치: `fix/admin-account-phone`(main ab833b5 위). 서버 짝: dolbomdari-server `fix/admin-account-phone` — `POST /accounts` 가 `phone` 을 받는다.
+결정 노트: 서버 `docs/superpowers/context-notes-2026-12-11-admin-account-phone.md`
+
+- [x] 발급 창 — 이메일·비밀번호 → 전화번호(이름·전화번호·권한·담당 근무지)
+- [x] 목록 칸·엑셀·수정 창의 「이메일」 → 「전화번호」(번호가 없으면 이메일)
+- [x] vitest 776 · `nuxt build` · vue-tsc(기준 16 그대로)
+- [x] 리뷰 에이전트(code-reviewer) — 중요 결함 없음(참고는 서버 결정 노트)
+- [ ] 커밋
+- [ ] 배포(서버 dbo-admin 먼저, 다음 어드민) — 사용자 확인 뒤
