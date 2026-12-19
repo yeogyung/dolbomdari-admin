@@ -257,12 +257,13 @@ export interface AttendanceShift {
 
 /** 출퇴근 목록 상단 집계. 서버가 조회 조건 전체를 센다(페이지가 아니다) */
 export interface AttendanceSummary {
+  scheduled: number
   /** 퇴근 완료 = 정상 + 지각 */
   done: number
   working: number
-  missingCheckout: number
-  /** 미기록·결근 = 미출근 + 결석 */
-  missing: number
+  not_arrived: number
+  missing_checkout: number
+  absent: number
 }
 
 /**
