@@ -136,7 +136,7 @@ export function useTimesheetPage() {
       const access = await hrApi.access()
       const insts = [...new Set(access.filter((a) => a.permission === 'payroll_manager').map((a) => a.institutionId))]
       for (const inst of insts) {
-        const site = (await hrApi.rates(inst, month.value)).find((w) => w.worksiteId === worksiteId.value)
+        const site = (await hrApi.rates(inst, `${month.value}-01`)).find((w) => w.worksiteId === worksiteId.value)
         if (site?.current && my === seq) {
           siteRate.value = site.current.hourlyRateWon
           if (!rules.value.hourlyWage) rules.value.hourlyWage = site.current.hourlyRateWon
