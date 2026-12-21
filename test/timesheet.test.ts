@@ -250,3 +250,16 @@ describe('근무시간은 근무표(배정)를 따른다', () => {
     expect(recognizeDay(rec('2026-12-08', '10:25', '14:35', '10:00'), rules).planStart).toBe('10:30')
   })
 })
+
+describe('근무지마다 다른 기본값', () => {
+  it('시급은 청춘식당만 10,500원, 다른 근무지는 정하지 않음(0)', () => {
+    expect(defaultRules('2026-12', '2026-12-23', '청춘식당 근무지').hourlyWage).toBe(10500)
+    expect(defaultRules('2026-12', '2026-12-23', '연희노인복지관').hourlyWage).toBe(0)
+  })
+  it('반 이름은 반이 둘일 때만 붙는다', async () => {
+    const { withTeamNames } = await import('../app/features/timesheet/calc')
+    const mk = (id: string, planned: string) => buildPersonSheet({ directoryId: id, name: id, records: [rec('2026-12-18', '06:25', '10:30', planned)] }, '2026-12', rules)
+    expect(withTeamNames([mk('a', '06:30'), mk('b', '10:00')]).map((p) => p.teamName)).toEqual(['오전반', '오후반'])
+    expect(withTeamNames([mk('a', '10:00'), mk('b', '10:00')]).map((p) => p.teamName)).toEqual(['', ''])
+  })
+})

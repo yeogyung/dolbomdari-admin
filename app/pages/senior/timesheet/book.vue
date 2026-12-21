@@ -186,6 +186,11 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 출력</button>
       </div>
 
+      <p v-if="!t.rules.hourlyWage" class="text-slate-700">
+        이 근무지는 시급이 정해지지 않아 지급액을 계산하지 않았습니다.
+        <button type="button" class="text-blue-700 hover:underline" @click="openSettings">설정에서 시급 넣기</button>
+      </p>
+
       <!-- 여러 칸 고르기 -->
       <div v-if="selecting" class="flex flex-wrap items-center gap-2 border border-blue-200 bg-blue-50 px-4 py-2.5">
         <template v-if="t.selectedRows.length">
@@ -205,6 +210,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         :today="t.todayStr()"
         :planned-after="t.plannedAfter"
         :show-hours="showHours"
+        :no-wage="!t.rules.hourlyWage"
         :selecting="selecting"
         :selected="t.selected"
         @edit="t.openEditor"
@@ -279,7 +285,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
               @click="canFix(r) && t.openEditor(r.person, r.line)"
             >
               <td class="py-2.5 pl-6" @click.stop><input v-if="canFix(r)" type="checkbox" class="size-4" :checked="t.selected.has(t.rowKey(r))" :aria-label="`${r.person.name} ${t.md(r.line.date)} 선택`" @change="t.toggleRow(r)" /></td>
-              <td class="font-semibold text-slate-900">{{ r.person.name }} <span class="ml-1 text-sm font-normal text-slate-400">{{ r.person.team === 'am' ? '오전' : '오후' }}</span></td>
+              <td class="font-semibold text-slate-900">{{ r.person.name }} <span class="ml-1 text-sm font-normal text-slate-400">{{ r.person.teamName.replace('반', '') }}</span></td>
               <td>{{ t.md(r.line.date) }}</td>
               <td class="text-slate-500">{{ r.line.rawIn || r.line.rawOut ? `${r.line.rawIn ?? ''} ~ ${r.line.rawOut ?? ''}` : '' }}</td>
               <td class="pr-6 text-rose-700">{{ r.line.issues.filter((i) => i !== 'edited').map((i) => ISSUE_LABELS[i]).join(', ') }}<template v-if="r.line.memo"> <span class="text-slate-500">· {{ r.line.memo }}</span></template></td>
@@ -352,6 +358,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     v-if="t.editing"
     v-model="t.editForm"
     :name="t.editing.person.name"
+    :team-name="t.editing.person.teamName"
     :line="t.editing.line"
     :planned-start="t.editWindow?.start ?? null"
     :planned-end="t.editWindow?.end ?? null"
@@ -390,6 +397,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       <h2 class="text-lg font-bold text-slate-900">{{ t.precheck.kind === 'timesheet' ? '출근부' : '임금명세서' }} 인쇄 · {{ t.precheck.only ? t.precheck.only.name : `${t.sheets.length}명` }}</h2>
       <div class="mt-3 space-y-1.5 leading-relaxed text-slate-700">
         <p v-for="(n, i) in t.precheckNotes" :key="i">{{ n }}</p>
+        <p v-if="!t.rules.hourlyWage && t.precheck.kind === 'payslip'">시급이 정해지지 않아 금액이 0원으로 나옵니다.</p>
         <p v-if="!t.precheckNotes.length">바로 인쇄할 수 있습니다.</p>
       </div>
       <div class="mt-6 flex justify-end gap-2">
@@ -437,17 +445,18 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
 
       <h3 class="mt-6 flex items-baseline justify-between border-b border-slate-200 pb-1.5 font-semibold text-slate-900">
         근무시간
-        <button type="button" class="text-sm font-normal text-blue-700 hover:underline" @click="t.rules.windows.push({ team: 'am', from: `${t.month}-01`, start: '', end: '' })">근무표와 다른 시간 추가</button>
+        <button type="button" class="text-sm font-normal text-blue-700 hover:underline" @click="t.rules.windows.push({ team: t.sheets[0]?.team ?? 'am', from: `${t.month}-01`, start: '', end: '' })">근무표와 다른 시간 추가</button>
       </h3>
       <p class="mt-2 text-slate-700">근무표에 배정된 시간으로 계산합니다.</p>
       <div class="mt-3 space-y-2">
         <div v-if="t.rules.windows.length" class="flex items-center gap-2 text-sm text-slate-600">
-          <span class="w-24 shrink-0">반</span>
+          <span class="w-24 shrink-0">{{ t.twoTeams ? '반' : '' }}</span>
           <span class="w-[17.5rem] shrink-0">실제 출근 ~ 퇴근</span>
           <span>이 시간을 쓰는 기간 (끝을 비우면 계속)</span>
         </div>
         <div v-for="(w, i) in t.rules.windows" :key="i" class="flex items-center gap-2">
-          <select v-model="w.team" :class="[INPUT, 'w-24 shrink-0']" aria-label="반">
+          <span v-if="!t.twoTeams" class="w-24 shrink-0 text-slate-700">전체</span>
+          <select v-else v-model="w.team" :class="[INPUT, 'w-24 shrink-0']" aria-label="반">
             <option value="am">오전반</option>
             <option value="pm">오후반</option>
           </select>
@@ -466,15 +475,21 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">임금 계산</h3>
       <div class="mt-3 grid grid-cols-3 gap-3">
         <label :class="LABEL">시급 (원)
-          <input v-model.number="t.rules.hourlyWage" type="number" :class="INPUT" />
+          <input :value="t.rules.hourlyWage || ''" type="number" min="0" placeholder="정하지 않음" :class="INPUT" @input="t.rules.hourlyWage = Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)" />
         </label>
-        <label v-for="(b, i) in t.rules.breaks" :key="i" :class="[LABEL, 'col-span-2']">휴게
+        <label v-for="(b, i) in t.rules.breaks" :key="i" :class="[LABEL, 'col-span-2']">휴게 (근로기준법 기준이 기본값입니다)
           <span class="flex items-center gap-2 text-slate-900">
             <input v-model.number="b.minWorkMinutes" type="number" :class="[INPUT, 'w-20']" />분 이상 일하면
             <input v-model.number="b.breakMinutes" type="number" :class="[INPUT, 'w-20']" />분 뺌
           </span>
         </label>
       </div>
+      <p v-if="t.siteRate && t.siteRate !== t.rules.hourlyWage" class="mt-2 text-sm text-slate-600">
+        급여 화면에 정해진 이 근무지의 월 시급은 {{ t.won(t.siteRate) }}원입니다.
+        <button type="button" class="text-blue-700 hover:underline" @click="t.rules.hourlyWage = t.siteRate">이 값 쓰기</button>
+      </p>
+      <p v-else-if="t.siteRate" class="mt-2 text-sm text-slate-500">급여 화면에 정해진 이 근무지의 월 시급과 같습니다.</p>
+      <p v-else-if="!t.rules.hourlyWage" class="mt-2 text-sm text-slate-600">이 근무지는 급여 화면에 월 시급이 없습니다. 시급을 직접 넣어 주세요.</p>
       <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
         <span class="text-sm text-slate-600">시간 단위</span>
         <label v-for="o in ([['none', '1분'], ['favor30', '30분']] as const)" :key="o[0]" class="flex cursor-pointer items-center gap-1.5">
@@ -488,11 +503,16 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         <label :class="LABEL">사업단명
           <input v-model="t.orgNameOverride" :placeholder="t.orgName" :class="INPUT" />
         </label>
-        <label :class="LABEL">근무내용 (오전반)
-          <input v-model="t.workContent.am" :class="INPUT" />
-        </label>
-        <label :class="LABEL">근무내용 (오후반)
-          <input v-model="t.workContent.pm" :class="INPUT" />
+        <template v-if="t.twoTeams">
+          <label :class="LABEL">근무내용 (오전반)
+            <input v-model="t.workContent.am" :class="INPUT" />
+          </label>
+          <label :class="LABEL">근무내용 (오후반)
+            <input v-model="t.workContent.pm" :class="INPUT" />
+          </label>
+        </template>
+        <label v-else :class="[LABEL, 'col-span-2']">근무내용
+          <input :value="t.workContent.am || t.workContent.pm" placeholder="출근부의 근무내용 칸에 들어갈 말" :class="INPUT" @input="t.workContent = { am: ($event.target as HTMLInputElement).value, pm: ($event.target as HTMLInputElement).value }" />
         </label>
       </div>
 
@@ -526,7 +546,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </thead>
           <tbody>
             <tr v-for="p in t.sheets" :key="p.directoryId" class="border-b border-slate-100">
-              <td class="py-2 font-semibold text-slate-900">{{ p.name }} <span class="ml-1 text-sm font-normal text-slate-400">{{ p.team === 'am' ? '오전' : '오후' }}</span></td>
+              <td class="py-2 font-semibold text-slate-900">{{ p.name }} <span class="ml-1 text-sm font-normal text-slate-400">{{ p.teamName.replace('반', '') }}</span></td>
               <td v-for="w in [1, 2, 3, 4, 5]" :key="w" class="text-center">
                 <input type="checkbox" class="size-4" :checked="t.weekdayDraft[p.directoryId]?.includes(w)" :aria-label="`${p.name} ${WEEKDAY_KO[w]}`" @change="t.toggleDraft(p.directoryId, w)" />
               </td>

@@ -111,7 +111,7 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
     x = setCell(x, r, 3, work ? (l.team === 'am' ? input.workContent.am : input.workContent.pm) : '')
   })
   const last = pageIdx === pageCount - 1
-  const team = p.team === 'am' ? '오전반' : p.team === 'pm' ? '오후반' : ''
+  const team = p.teamName
   const notes = [team, pageCount > 1 ? `${pageIdx + 1}/${pageCount}쪽` : '']
   // 비고는 한 줄에 들어가야 한다 — 두 줄이 되면 표가 길어져 아래 기관 로고가 다음 쪽으로 밀린다
   x = setCell(x, 23 + extra, 2, notes.filter(Boolean).join(' · '))

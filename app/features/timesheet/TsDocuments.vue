@@ -25,7 +25,6 @@ const rowHeight = (p: PersonSheet) => `${Math.floor((24 * BASE_ROWS) / rowsOf(p)
 const monthNum = computed(() => Number(props.month.slice(5)))
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAY_KO[weekdayOf(d)]})`
 const won = (n: number) => (n ? n.toLocaleString('ko-KR') : '-')
-const teamLabel = (t: string | null) => (t === 'am' ? '오전반' : t === 'pm' ? '오후반' : '')
 const payDateText = computed(() => `${props.payDate}(${WEEKDAY_KO[weekdayOf(props.payDate)]})`)
 const wage = computed(() => props.hourlyWage.toLocaleString('ko-KR'))
 
@@ -56,7 +55,7 @@ const content = (l: DayLine | undefined) =>
               <tr>
                 <td>사업단명：{{ orgName }}</td>
                 <td>참여자 성명：<b>{{ p.name }}</b></td>
-                <td class="r">{{ teamLabel(p.team) }}<span v-if="pagesOf(p).length > 1"> ({{ pi + 1 }}/{{ pagesOf(p).length }})</span></td>
+                <td class="r">{{ p.teamName }}<span v-if="pagesOf(p).length > 1"> ({{ pi + 1 }}/{{ pagesOf(p).length }})</span></td>
               </tr>
             </tbody>
           </table>

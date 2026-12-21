@@ -27,7 +27,7 @@ export interface BreakRule {
 }
 
 export interface TimesheetRules {
-  /** 설정 저장 형식 번호 — 2부터 windows 는 「근무표와 다르게 계산할 시간」만 담는다(전에는 모든 반의 시간을 담았다) */
+  /** 설정 저장 형식 번호 — 2부터 windows 는 「근무표와 다르게 계산할 시간」만 담는다. 3부터 시급 기본값이 근무지마다 다르다(전에는 모두 10,500원) */
   v?: number
   /**
    * 근무표와 다르게 계산할 시간(반·기간별). 비어 있으면 근무표에 배정된 시간 그대로 계산한다.
@@ -308,6 +308,8 @@ export interface PersonSheet {
   directoryId: string
   name: string
   team: Team | null
+  /** 화면·서류에 쓰는 반 이름. 근무지에 반이 둘(9시 전 시작 / 그 뒤 시작)일 때만 '오전반'·'오후반', 하나뿐이면 '' */
+  teamName: string
   weekdays: number[]
   lines: DayLine[]
   workedDays: number
@@ -387,6 +389,7 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
     directoryId: p.directoryId,
     name: p.name,
     team,
+    teamName: '',
     weekdays,
     lines,
     workedDays: worked.length,
@@ -440,13 +443,21 @@ export function defaultRules(month: string, cutoffDate: string, site = ''): Time
   if (site.includes('청춘식당') && month >= '2026-12')
     windows.push({ team: 'pm', from: month === '2026-12' ? '2026-12-07' : `${month}-01`, start: '10:30', end: '14:30' })
   return {
-    v: 2,
+    v: 3,
     windows,
+    // 휴게: 근로기준법 54조(4시간 일하면 30분 이상). 근무지마다 다르면 설정에서 바꾼다
     breaks: [{ minWorkMinutes: 240, breakMinutes: 30 }],
-    hourlyWage: 10500,
+    // 시급: 청춘식당만 기관 양식의 값(10,500원)을 안다. 다른 근무지는 0(정하지 않음) — 급여 화면의 월 시급을 읽거나 설정에서 넣는다
+    hourlyWage: site.includes('청춘식당') ? 10500 : 0,
     cutoffDate,
     holidays: FIXED_HOLIDAYS.filter((d) => d.startsWith(month.slice(5))).map((d) => `${month.slice(0, 4)}-${d}`),
   }
+}
+
+/** 반 이름 붙이기 — 근무지에 반이 둘일 때만 오전반·오후반으로 부른다(하나뿐이면 이름 없이) */
+export function withTeamNames(sheets: PersonSheet[]): PersonSheet[] {
+  const two = new Set(sheets.map((p) => p.team).filter(Boolean)).size > 1
+  return sheets.map((p) => ({ ...p, teamName: two ? (p.team === 'am' ? '오전반' : p.team === 'pm' ? '오후반' : '') : '' }))
 }
 
 /** '3:30' — 표 칸처럼 좁은 곳에 쓰는 시:분 */

@@ -7,6 +7,8 @@ import { ISSUE_LABELS, WEEKDAY_KO, weekdayOf, type DayLine, type EditForm } from
 
 const props = defineProps<{
   name: string
+  /** 반 이름(반이 둘인 근무지만) */
+  teamName?: string
   line: DayLine
   plannedStart: string | null
   plannedEnd: string | null
@@ -23,7 +25,7 @@ const dateText = computed(() => {
   const d = props.line.date
   return `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 (${WEEKDAY_KO[weekdayOf(d)]})`
 })
-const teamText = computed(() => (props.line.team === 'am' ? '오전반' : props.line.team === 'pm' ? '오후반' : ''))
+const teamText = computed(() => props.teamName ?? '')
 const working = computed(() => form.value.status === 'present' || form.value.status === 'late')
 const issues = computed(() => props.line.issues.filter((i) => i !== 'edited'))
 

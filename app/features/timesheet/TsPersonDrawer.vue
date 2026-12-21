@@ -56,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div>
             <h2 class="text-xl font-bold text-slate-900">{{ person.name }}</h2>
             <p class="mt-0.5 text-sm text-slate-500">
-              {{ person.team === 'am' ? '오전반' : '오후반' }} · {{ weekdaysText(person.weekdays) }} ·
+              <template v-if="person.teamName">{{ person.teamName }} · </template>{{ weekdaysText(person.weekdays) }} ·
               {{ person.workedDays }}일<template v-if="person.plannedDays"> + 예정 {{ person.plannedDays }}일</template> ·
               {{ hmText(person.minutes + person.plannedMinutes) }} · {{ won(person.pay.gross) }}원
             </p>

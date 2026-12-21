@@ -12,6 +12,8 @@ const props = defineProps<{
   today: string
   plannedAfter: string
   showHours: boolean
+  /** 시급을 아직 정하지 않았으면 지급액을 0 대신 「–」로 보인다 */
+  noWage?: boolean
   /** 여러 칸 고르기 — 켜면 칸을 눌렀을 때 고치기 대신 고른다(붉은 칸만) */
   selecting?: boolean
   selected?: Set<string>
@@ -46,7 +48,8 @@ const groups = computed(() =>
 function teamText(team: Team) {
   const lines = props.sheets.filter((p) => p.team === team).flatMap((p) => p.lines.filter((l) => l.date <= props.plannedAfter && l.planStart))
   const cur = lines.sort((a, b) => a.date.localeCompare(b.date)).at(-1)
-  return `${team === 'am' ? '오전반' : '오후반'}${cur ? ` ${cur.planStart}–${cur.planEnd}` : ''}`
+  const name = props.sheets.find((p) => p.team === team)?.teamName ?? ''
+  return [name, cur ? `${cur.planStart}–${cur.planEnd}` : ''].filter(Boolean).join(' ')
 }
 const firstPlanned = computed(() => visibleDays.value.find((d) => d > props.plannedAfter))
 const lineMap = computed(() => new Map(props.sheets.map((p) => [p.directoryId, new Map(p.lines.map((l) => [l.date, l]))])))
@@ -165,7 +168,7 @@ const sum = computed(() => ({
               <div class="flex w-56 text-slate-900">
                 <span class="w-14 shrink-0 text-right">{{ p.workedDays + p.plannedDays }}</span>
                 <span class="w-[4.5rem] shrink-0 text-right">{{ hmText(p.minutes + p.plannedMinutes) }}</span>
-                <span class="w-24 shrink-0 pr-3 text-right font-semibold">{{ won(p.pay.gross) }}</span>
+                <span class="w-24 shrink-0 pr-3 text-right font-semibold">{{ noWage ? '–' : won(p.pay.gross) }}</span>
               </div>
             </td>
           </tr>
@@ -178,7 +181,7 @@ const sum = computed(() => ({
               <div class="flex w-56">
                 <span class="w-14 shrink-0 py-2 text-right">{{ sum.days }}</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">{{ hmText(sum.minutes) }}</span>
-                <span class="w-24 shrink-0 py-2 pr-3 text-right">{{ won(sum.gross) }}</span>
+                <span class="w-24 shrink-0 py-2 pr-3 text-right">{{ noWage ? '–' : won(sum.gross) }}</span>
               </div>
             </td>
           </tr>

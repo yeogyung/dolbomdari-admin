@@ -66,7 +66,7 @@ describe('출근부 hwpx', () => {
     expect(t).toContain('06:30~10:30')
     expect(t).toContain('/') // 12/9 결근
     expect(t.join('')).not.toContain('(예정)') // 아직 오지 않은 날에도 붙이지 않는다
-    expect(t).toContain('오전반')
+    expect(t).not.toContain('오전반') // 반이 하나뿐이면 반 이름을 적지 않는다
     expect(x.match(/<hp:pic /g)!.length).toBe(2) // 쪽마다 기관 로고
     expect(x.match(/<hp:footer /g)!.length).toBe(1)
     expect(t).toContain(`${s.workedDays}일/49시간`)

@@ -12,6 +12,7 @@ import {
   hmText,
   hoursNum,
   monthDefaults,
+  withTeamNames,
   ISSUE_LABELS,
   recordsUntil,
   seoulMinutes,
@@ -88,8 +89,15 @@ export function useTimesheetPage() {
       payDate.value = saved?.payDate ?? d.payDate
       const fresh = defaultRules(month.value, cutoffDate.value, worksite.value?.name ?? '')
       // 예전 저장값(v 없음)은 청춘식당 시간이 모든 근무지에 들어가 있었다 → 근무시간만 새 기본값으로 바꾼다
-      rules.value = !saved?.rules ? fresh : saved.rules.v === 2 ? saved.rules : { ...saved.rules, v: 2, windows: fresh.windows }
-      workContent.value = saved?.workContent ?? { am: '오전조 근무', pm: '오후조 근무' }
+      // v2 까지는 시급 10,500원(청춘식당)이 모든 근무지의 기본값이었다 → 다른 근무지는 「정하지 않음」으로 되돌린다
+      const sr = saved?.rules
+      const wage = sr && !(sr.v !== 3 && sr.hourlyWage === 10500 && fresh.hourlyWage === 0) ? sr.hourlyWage : fresh.hourlyWage
+      rules.value = !sr ? fresh : sr.v === 3 ? sr : { ...sr, v: 3, windows: sr.v === 2 ? sr.windows : fresh.windows, hourlyWage: wage }
+      // 근무내용: 청춘식당만 기관 양식의 말을 안다. 다른 근무지는 비워 두고 설정에서 넣는다
+      const isCheongchun = (worksite.value?.name ?? '').includes('청춘식당')
+      const sw = saved?.workContent
+      const oldDefault = sw?.am === '오전조 근무' && sw?.pm === '오후조 근무'
+      workContent.value = sw && (isCheongchun || !oldDefault) ? sw : isCheongchun ? { am: '오전조 근무', pm: '오후조 근무' } : { am: '', pm: '' }
       orgNameOverride.value = saved?.orgName ?? ''
     } catch {
       overrides.value = {}
@@ -116,6 +124,29 @@ export function useTimesheetPage() {
 
   // ── 불러오기(바꾸면 자동) ─────────────────────────────────
   const shifts = ref<AttendanceShift[]>([])
+  /**
+   * 급여 화면(HR)에 이 근무지·이 달의 월 시급이 있으면 그 값. 없으면 null(급여 관리 근무지가 아니거나 권한이 없음).
+   * 시급을 아직 정하지 않았을 때(0)만 이 값으로 채운다 — 설정에서 직접 넣은 값은 덮지 않는다.
+   */
+  const siteRate = ref<number | null>(null)
+  const hrApi = useHrApi()
+  async function loadSiteRate(my: number) {
+    siteRate.value = null
+    try {
+      const access = await hrApi.access()
+      const insts = [...new Set(access.filter((a) => a.permission === 'payroll_manager').map((a) => a.institutionId))]
+      for (const inst of insts) {
+        const site = (await hrApi.rates(inst, month.value)).find((w) => w.worksiteId === worksiteId.value)
+        if (site?.current && my === seq) {
+          siteRate.value = site.current.hourlyRateWon
+          if (!rules.value.hourlyWage) rules.value.hourlyWage = site.current.hourlyRateWon
+          return
+        }
+      }
+    } catch {
+      /* 급여 화면 권한이 없거나 읽지 못하면 설정에서 넣는다 */
+    }
+  }
   /** 사람별 배정 요일(근무표) */
   const assigned = ref<Record<string, number[]>>({})
   const loading = ref(false)
@@ -174,6 +205,7 @@ export function useTimesheetPage() {
       if (my !== seq) return
       shifts.value = all
       assigned.value = byPerson
+      loadSiteRate(my)
       loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
     } catch (e) {
       if (my === seq) error.value = dboErrorMessage(e)
@@ -213,7 +245,7 @@ export function useTimesheetPage() {
       p.records.push(toRecord(sh))
       byPerson.set(sh.directory_id, p)
     }
-    return [...byPerson.entries()]
+    return withTeamNames([...byPerson.entries()]
       .map(([id, p]) => {
         const o = overrides.value[id] ?? {}
         return buildPersonSheet(
@@ -234,9 +266,11 @@ export function useTimesheetPage() {
           r,
         )
       })
-      .sort((a, b) => (a.team ?? '').localeCompare(b.team ?? '') || a.name.localeCompare(b.name, 'ko'))
+      .sort((a, b) => (a.team ?? '').localeCompare(b.team ?? '') || a.name.localeCompare(b.name, 'ko')))
   }
   const sheets = computed<PersonSheet[]>(() => sheetsFor(rules.value))
+  /** 반이 둘인 근무지인가(오전반·오후반으로 나눠 부른다) */
+  const twoTeams = computed(() => new Set(sheets.value.map((p) => p.team).filter(Boolean)).size > 1)
   /** 시간 맞춤을 바꾸면 지급 예정액이 얼마나 달라지는지(다른 쪽으로 계산해 본 값과의 차이) */
   const roundingDiff = computed(() => {
     const other = sheetsFor({ ...rules.value, rounding: rules.value.rounding === 'favor30' ? 'none' : 'favor30' })
@@ -790,7 +824,7 @@ export function useTimesheetPage() {
     const rows = sheets.value.map((p, i) => ({
       no: i + 1,
       name: p.name,
-      team: p.team === 'am' ? '오전반' : '오후반',
+      team: p.teamName,
       days: p.workedDays + p.plannedDays,
       plannedDays: p.plannedDays,
       hours: hoursNum(p.minutes + p.plannedMinutes),
@@ -835,6 +869,8 @@ export function useTimesheetPage() {
   }
 
   return {
+    siteRate,
+    twoTeams,
     api,
     toast,
     todayStr,
