@@ -478,8 +478,9 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     <section class="flex max-h-[90vh] w-[480px] max-w-full flex-col rounded-lg bg-white text-[15px] shadow-xl" role="dialog" aria-modal="true" aria-label="근무 요일">
       <div class="flex items-baseline justify-between px-6 pt-5">
         <h2 class="text-lg font-bold text-slate-900">근무 요일</h2>
-        <button type="button" class="text-sm text-blue-700 hover:underline" @click="t.resetWeekdaysToGuess">출근 기록에서 다시 추정</button>
+        <button type="button" class="text-sm text-blue-700 hover:underline" @click="t.resetWeekdaysToGuess">근무표 배정대로 되돌리기</button>
       </div>
+      <p class="px-6 pt-1 text-sm text-slate-500">기본은 근무표에 배정된 요일입니다. 여기서 바꾸면 출근부에만 적용됩니다.</p>
       <div class="mt-3 overflow-y-auto px-6">
         <table class="w-full">
           <thead class="sticky top-0 bg-white text-sm text-slate-500">

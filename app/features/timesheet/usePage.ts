@@ -112,6 +112,8 @@ export function useTimesheetPage() {
 
   // ── 불러오기(바꾸면 자동) ─────────────────────────────────
   const shifts = ref<AttendanceShift[]>([])
+  /** 사람별 배정 요일(근무표) */
+  const assigned = ref<Record<string, number[]>>({})
   const loading = ref(false)
   const error = ref('')
   const loadedAt = ref('')
@@ -151,8 +153,23 @@ export function useTimesheetPage() {
         all.push(...res.items)
         if (all.length >= res.total || !res.items.length) break
       }
+      // 근무 요일은 근무표 배정을 따른다(배정 요일: ISO 1=월 … 7=일 → 0=일 … 6=토). 못 읽으면 근무가 잡힌 날에서 구한다
+      const byPerson: Record<string, number[]> = {}
+      try {
+        for (let page = 1; ; page++) {
+          const res = await api.listAssignments({ page, size: 100, worksiteId: worksiteId.value })
+          for (const a of res.items) {
+            const overlaps = (!a.period_start || a.period_start <= last) && (!a.period_end || a.period_end >= `${month.value}-01`)
+            if (overlaps) byPerson[a.directory_id] = [...new Set([...(byPerson[a.directory_id] ?? []), ...a.weekdays.map((w) => w % 7)])].sort()
+          }
+          if (page * 100 >= res.total || !res.items.length) break
+        }
+      } catch {
+        /* 배정을 못 읽어도 화면은 뜬다 */
+      }
       if (my !== seq) return
       shifts.value = all
+      assigned.value = byPerson
       loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
     } catch (e) {
       if (my === seq) error.value = dboErrorMessage(e)
@@ -201,6 +218,7 @@ export function useTimesheetPage() {
             name: p.name,
             records: p.records,
             weekdays: o.weekdays,
+            assignedWeekdays: assigned.value[id],
             offDates: o.offDates,
             plannedTimes: o.plannedTimes,
             educationMinutes: o.educationMinutes,
@@ -517,7 +535,7 @@ export function useTimesheetPage() {
   function resetWeekdaysToGuess() {
     for (const id of Object.keys(weekdayDraft.value)) delete ov(id).weekdays
     weekdaysOpen.value = false
-    toast.add({ title: '근무 요일을 출근 기록 추정값으로 되돌림', color: 'neutral' })
+    toast.add({ title: '근무 요일을 근무표 배정대로 되돌림', color: 'neutral' })
   }
 
   // ── E. 예정 칸 고치기(DB 에 쓰지 않음) ─────────────────────────────

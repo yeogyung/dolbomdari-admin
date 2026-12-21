@@ -201,10 +201,12 @@ export function recognizeDay(rec: DayRecord, rules: TimesheetRules): DayLine {
  * 근무 요일 추정 — 실제로 일한 날의 요일 중 2번 이상 나온 것. 격일(월수금/화목)이 배정에 없어서(부록 A) 기록에서 찾는다.
  * 담당자가 화면에서 고칠 수 있다
  */
-export function inferWeekdays(lines: DayLine[]): number[] {
-  const count = new Map<number, number>()
-  for (const l of lines) if (l.kind === 'worked') count.set(weekdayOf(l.date), (count.get(weekdayOf(l.date)) ?? 0) + 1)
-  return [...count.entries()].filter(([, c]) => c >= 2).map(([w]) => w).sort()
+/**
+ * 배정된 요일 — 근무표가 날마다 근무(shift)를 만들어 두므로, 근무가 잡힌 날의 요일이 곧 배정 요일이다.
+ * 출근 기록으로 요일을 줄여 잡지 않는다(2026-12-22 결정: 배정을 따른다. 기관 안내도 월~금 5일 출근).
+ */
+export function assignedWeekdays(records: Pick<DayRecord, 'date'>[]): number[] {
+  return [...new Set(records.map((r) => weekdayOf(r.date)))].sort()
 }
 
 export function datesOfMonth(month: string): string[] {
@@ -270,8 +272,10 @@ export interface PersonInput {
   directoryId: string
   name: string
   records: DayRecord[]
-  /** 화면에서 고친 근무 요일(없으면 추정) */
+  /** 화면에서 고친 근무 요일(없으면 배정 요일) */
   weekdays?: number[]
+  /** 근무표 배정의 요일(0=일 … 6=토). 없으면 근무가 잡힌 날에서 구한다 */
+  assignedWeekdays?: number[]
   /**
    * 「그날 근무 아님」으로 뺀 날(Deputy 의 Discard). DB 에 결석을 쓰지 않는다 — 근무 요일 추정이 넉넉해 생긴
    * 「기록 없음」이 원래 쉬는 날일 때 쓴다. 기록이 있는 날은 빼지 않는다(그건 출결을 고쳐야 한다)
@@ -322,7 +326,7 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => recognizeDay(r, rules))
   const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : null
-  const weekdays = p.weekdays ?? inferWeekdays(actual)
+  const weekdays = p.weekdays ?? p.assignedWeekdays ?? assignedWeekdays(p.records)
   // 오늘 근무가 끝나기 전이면 빈 기록·퇴근 전 기록을 「근무 예정」으로 둔다(찍힌 출근 시각은 그대로 보여 준다)
   const pending = actual.filter((l) => stillToday(l, rules) && weekdays.includes(weekdayOf(l.date)))
   const pendingLines = pending.map((l) => ({ ...plannedLine(l.date, l.team!, rules), rawIn: l.rawIn, memo: l.memo }))

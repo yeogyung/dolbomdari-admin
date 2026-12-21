@@ -523,7 +523,7 @@ function saveWeekdays() {
 function resetWeekdaysToGuess() {
   for (const id of Object.keys(weekdayDraft.value)) delete ov(id).weekdays
   weekdaysOpen.value = false
-  toast.add({ title: '근무 요일을 출근 기록 추정값으로 되돌림', color: 'neutral' })
+  toast.add({ title: '근무 요일을 근무표 배정대로 되돌림', color: 'neutral' })
 }
 
 // ── E. 예정 칸 고치기(DB 에 쓰지 않음) ─────────────────────────────
@@ -1173,7 +1173,7 @@ function exportLedger() {
     <section class="flex max-h-[90vh] w-[560px] max-w-full flex-col rounded-3xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="근무 요일">
       <div class="flex items-center justify-between px-6 pt-5">
         <h2 class="text-lg font-bold text-slate-900">근무 요일</h2>
-        <button type="button" class="text-xs text-slate-500 hover:underline" @click="resetWeekdaysToGuess">출근 기록 추정값으로</button>
+        <button type="button" class="text-xs text-slate-500 hover:underline" @click="resetWeekdaysToGuess">근무표 배정대로</button>
       </div>
       <div class="mt-3 overflow-y-auto px-6">
         <table class="w-full text-sm">

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPersonSheet,
   defaultRules,
-  inferWeekdays,
+  assignedWeekdays,
   recognizeDay,
   weekdayOf,
   wonOf,
@@ -75,11 +75,17 @@ describe('예정과 금액', () => {
     expect(weekdayOf('2026-12-21')).toBe(1) // 월
     expect(weekdayOf('2026-12-25')).toBe(5) // 금
   })
-  it('근무 요일은 2번 이상 나온 요일', () => {
-    const lines = ['2026-12-01', '2026-12-03', '2026-12-08', '2026-12-10', '2026-12-04'].map((d) =>
-      recognizeDay(rec(d, '06:25', '10:30'), rules),
-    )
-    expect(inferWeekdays(lines)).toEqual([2, 4]) // 화·목(금은 1번)
+  it('근무 요일은 배정을 따른다 — 출근 기록으로 줄여 잡지 않는다', () => {
+    // 배정은 월~금, 실제 출근은 화·목뿐이어도 근무 요일은 월~금이고 빠진 날은 「기록 없음」으로 남는다
+    const week = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
+    const recs = week.map((d, i) => (i === 1 || i === 3 ? rec(d, '06:25', '10:30') : rec(d, null, null)))
+    expect(assignedWeekdays(recs)).toEqual([1, 2, 3, 4, 5])
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: recs }, '2026-12', { ...rules, today: '2026-12-18' })
+    expect(s.weekdays).toEqual([1, 2, 3, 4, 5])
+    expect(s.issueCount).toBe(3)
+    // 근무표에서 읽은 배정 요일이 있으면 그것을 쓴다
+    const t = buildPersonSheet({ directoryId: 'x', name: '가', records: recs, assignedWeekdays: [2, 4] }, '2026-12', { ...rules, today: '2026-12-18' })
+    expect([t.weekdays, t.issueCount]).toEqual([[2, 4], 0])
   })
   it('마감 뒤 예정은 근무 요일만, 성탄절·주말 제외', () => {
     const s = buildPersonSheet(
