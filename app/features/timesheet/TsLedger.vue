@@ -12,6 +12,8 @@ const props = defineProps<{
   today: string
   plannedAfter: string
   showHours: boolean
+  /** 담당자가 고친 기록에 파란 점을 찍을지(기본은 숨김) */
+  showEdited?: boolean
   /** 시급을 아직 정하지 않았으면 지급액을 0 대신 「–」로 보인다 */
   noWage?: boolean
   /** 여러 칸 고르기 — 켜면 칸을 눌렀을 때 고치기 대신 고른다(붉은 칸만) */
@@ -99,8 +101,10 @@ function tip(p: PersonSheet, l: DayLine) {
 }
 const won = (n: number) => n.toLocaleString('ko-KR')
 const sum = computed(() => ({
-  days: props.sheets.reduce((a, p) => a + p.workedDays + p.plannedDays, 0),
-  minutes: props.sheets.reduce((a, p) => a + p.minutes + p.plannedMinutes, 0),
+  days: props.sheets.reduce((a, p) => a + p.workedDays, 0),
+  plannedDays: props.sheets.reduce((a, p) => a + p.plannedDays, 0),
+  minutes: props.sheets.reduce((a, p) => a + p.minutes, 0),
+  plannedMinutes: props.sheets.reduce((a, p) => a + p.plannedMinutes, 0),
   gross: props.sheets.reduce((a, p) => a + p.pay.gross, 0),
 }))
 </script>
@@ -125,7 +129,7 @@ const sum = computed(() => ({
             </th>
             <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum">
               <div class="flex w-56">
-                <span class="w-14 shrink-0 py-2 text-right" title="근무한 날 + 근무 예정">일수</span>
+                <span class="w-14 shrink-0 py-2 text-right">일수</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">시간</span>
                 <span class="w-24 shrink-0 py-2 pr-3 text-right">지급액</span>
               </div>
@@ -161,14 +165,14 @@ const sum = computed(() => ({
                 @click="clickCell(p, lineOf(p, d)!)"
               >
                 {{ text(lineOf(p, d)!) }}
-                <i v-if="lineOf(p, d)!.issues.includes('edited')" class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500" />
+                <i v-if="showEdited && lineOf(p, d)!.issues.includes('edited')" class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500" />
               </button>
             </td>
             <td class="sticky right-0 z-10 border-b border-slate-200 bg-white p-0 group-hover:bg-slate-50 tl-sum">
-              <div class="flex w-56 text-slate-900">
-                <span class="w-14 shrink-0 text-right">{{ p.workedDays + p.plannedDays }}</span>
-                <span class="w-[4.5rem] shrink-0 text-right">{{ hmText(p.minutes + p.plannedMinutes) }}</span>
-                <span class="w-24 shrink-0 pr-3 text-right font-semibold">{{ noWage ? '–' : won(p.pay.gross) }}</span>
+              <div class="flex w-56 items-center text-slate-900">
+                <span class="w-14 shrink-0 text-right leading-tight">{{ p.workedDays }}<span v-if="p.plannedDays" class="block text-xs text-slate-400">+{{ p.plannedDays }}</span></span>
+                <span class="w-[4.5rem] shrink-0 text-right leading-tight">{{ hmText(p.minutes) }}<span v-if="p.plannedDays" class="block text-xs text-slate-400">+{{ hmText(p.plannedMinutes) }}</span></span>
+                <span class="w-24 shrink-0 pr-3 text-right font-semibold leading-tight">{{ noWage ? '–' : won(p.pay.gross) }}<span v-if="p.plannedDays && !noWage" class="block text-xs font-normal text-slate-400">예정 포함</span></span>
               </div>
             </td>
           </tr>
@@ -179,9 +183,9 @@ const sum = computed(() => ({
             <td class="sticky bottom-0 z-20 bg-slate-50 tl-foot" :colspan="visibleDays.length" />
             <td class="sticky bottom-0 right-0 z-30 bg-slate-50 p-0 tl-foot tl-sum">
               <div class="flex w-56">
-                <span class="w-14 shrink-0 py-2 text-right">{{ sum.days }}</span>
-                <span class="w-[4.5rem] shrink-0 py-2 text-right">{{ hmText(sum.minutes) }}</span>
-                <span class="w-24 shrink-0 py-2 pr-3 text-right">{{ noWage ? '–' : won(sum.gross) }}</span>
+                <span class="w-14 shrink-0 py-1.5 text-right leading-tight">{{ sum.days }}<span v-if="sum.plannedDays" class="block text-xs font-normal text-slate-500">+{{ sum.plannedDays }}</span></span>
+                <span class="w-[4.5rem] shrink-0 py-1.5 text-right leading-tight">{{ hmText(sum.minutes) }}<span v-if="sum.plannedDays" class="block text-xs font-normal text-slate-500">+{{ hmText(sum.plannedMinutes) }}</span></span>
+                <span class="w-24 shrink-0 py-1.5 pr-3 text-right leading-tight">{{ noWage ? '–' : won(sum.gross) }}<span v-if="sum.plannedDays && !noWage" class="block text-xs font-normal text-slate-500">예정 포함</span></span>
               </div>
             </td>
           </tr>

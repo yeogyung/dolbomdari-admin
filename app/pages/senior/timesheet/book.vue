@@ -17,6 +17,8 @@ useAdminHeader().setHeader('출근부')
 const t = reactive(useTimesheetPage())
 
 const showHours = ref(false)
+/** 담당자가 고친 기록의 파란 점 — 기본은 숨긴다(점이 많으면 표가 산만해서) */
+const showEdited = ref(false)
 const fixOpen = ref(false)
 /** 표에서 여러 칸 고르기 — 고른 칸은 「정리하기」 목록의 선택과 같은 것을 쓴다(한꺼번에 처리도 같은 동작) */
 const selecting = ref(false)
@@ -210,6 +212,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         :today="t.todayStr()"
         :planned-after="t.plannedAfter"
         :show-hours="showHours"
+        :show-edited="showEdited"
         :no-wage="!t.rules.hourlyWage"
         :selecting="selecting"
         :selected="t.selected"
@@ -219,9 +222,14 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       />
 
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
-        <p>✓ 출근 &nbsp; / 결석 &nbsp; ○ 근무 예정 &nbsp; <span class="bg-rose-50 px-1.5 text-rose-400">–</span> 기록 없음 &nbsp; <span class="bg-rose-50 px-1 font-semibold text-rose-700">붉은 칸</span> 정리할 기록 &nbsp; <i class="mb-0.5 inline-block size-1.5 rounded-full bg-blue-500 align-middle" /> 담당자가 고친 기록</p>
+        <p>
+          ✓ 출근 &nbsp; / 결석 &nbsp; ○ 근무 예정 &nbsp; <span class="bg-rose-50 px-1.5 text-rose-400">–</span> 기록 없음 &nbsp;
+          <span class="bg-rose-50 px-1 font-semibold text-rose-700">붉은 칸</span> 정리할 기록 &nbsp; <span class="text-slate-400">+숫자</span> 근무 예정분
+          <template v-if="showEdited"> &nbsp; <i class="mb-0.5 inline-block size-1.5 rounded-full bg-blue-500 align-middle" /> 담당자가 고친 기록</template>
+        </p>
         <p class="flex items-center gap-4">
           <label class="flex cursor-pointer items-center gap-1.5"><input v-model="showHours" type="checkbox" class="size-4" /> 칸에 근무시간 보기</label>
+          <label class="flex cursor-pointer items-center gap-1.5"><input v-model="showEdited" type="checkbox" class="size-4" /> 고친 기록 표시</label>
           <span>{{ t.loading ? '불러오는 중' : `${t.loadedAt} 기준` }}</span>
           <button type="button" class="text-blue-700 hover:underline" :disabled="t.loading" @click="t.load({ keepSettings: true })">새로고침</button>
         </p>
