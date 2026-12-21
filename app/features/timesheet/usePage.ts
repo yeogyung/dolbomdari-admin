@@ -1,6 +1,6 @@
 /*
-  출근부 화면의 상태·동작 모음 — 새 화면(pages/senior/timesheet/book.vue)이 쓴다.
-  첫 화면(index.vue)의 스크립트를 그대로 옮긴 것(화면 모양만 다르고 계산·저장은 같다). index.vue 를 지우면 이것만 남기면 된다.
+  출근부 화면(pages/senior/timesheet/book.vue)의 상태·동작 모음 — 불러오기·계산·고치기·일괄 처리·출력.
+  화면 모양은 book.vue 와 features/timesheet 의 부품이 맡는다.
 */
 import type { AttendanceShift, Program, Worksite } from '~/types/dbo'
 import { downloadExcel, type ExcelColumn } from '~/utils/excel'

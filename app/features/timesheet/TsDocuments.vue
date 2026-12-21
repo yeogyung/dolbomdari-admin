@@ -76,7 +76,7 @@ const content = (l: DayLine | undefined) =>
                 <td>{{ pi * rowsOf(p) + i }}</td>
                 <td>{{ pg[i - 1] ? md(pg[i - 1]!.date) : '/' }}</td>
                 <td>
-                  <template v-if="pg[i - 1]"><span v-if="pg[i - 1]!.kind === 'planned'">(예정) </span>{{ timeText(pg[i - 1]!) }}</template>
+                  <template v-if="pg[i - 1]">{{ timeText(pg[i - 1]!) }}</template>
                 </td>
                 <td>{{ content(pg[i - 1]) }}</td>
                 <td class="sign">{{ pg[i - 1]?.kind === 'planned' ? '근무 후 서명' : '' }}</td>
@@ -96,7 +96,7 @@ const content = (l: DayLine | undefined) =>
           </table>
           <p class="ts-note">
             ※ 참여자는 매 근무 시 자필 서명(또는 지장), 담당자는 주 1회 이상 확인 서명. 지각·조퇴는 실제 시각, 결근은 「/」.
-            <template v-if="p.plannedDays">「(예정)」 줄은 {{ plannedAfter }} 다음 날부터의 근무 예정이며 근무한 날 서명합니다.</template>
+            <template v-if="p.plannedDays">회색 줄은 아직 오지 않은 근무일이며 근무한 날 서명합니다.</template>
           </p>
         </article>
       </template>

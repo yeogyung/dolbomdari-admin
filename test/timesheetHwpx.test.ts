@@ -43,25 +43,44 @@ describe('출근부 hwpx', () => {
     expect(texts(x)).toContain('  참여자 성명: 가&lt;나&gt;')
   })
 
-  it('사람마다 쪽이 생기고, 날짜·시간·결근·합계가 들어간다', () => {
+  it('1인 1장 — 22줄이면 서식 20줄을 22줄로 늘려 한 장에 넣는다', () => {
     const s = sheet('가')
-    expect(s.lines.length).toBeGreaterThan(20) // 12월 평일 22일 → 두 쪽
+    expect(s.lines.length).toBe(22) // 12월 평일 22일(성탄절 제외)
     const x = buildTimesheetSection(section, input(2))
-    expect(x.match(/<hp:tbl /g)!.length).toBe(4)
+    expect(x.match(/<hp:tbl /g)!.length).toBe(2)
     expect(x.match(/<hp:secPr/g)!.length).toBe(1)
-    expect(x.match(/pageBreak="1"/g)!.length).toBe(3)
+    expect(x.match(/pageBreak="1"/g)!.length).toBe(1)
+    expect(x.match(/rowCnt="28"/g)!.length).toBe(2) // 26행 + 2줄
+    // 늘어난 표: 행 번호가 0~27 로 빠짐없이 이어지고, 날짜 줄 높이가 줄었다
+    const first = x.slice(0, x.indexOf('</hp:tbl>'))
+    const rows = [...first.matchAll(/rowAddr="(\d+)"/g)].map((m) => Number(m[1]))
+    expect([...new Set(rows)].sort((a, b) => a - b)).toEqual(Array.from({ length: 28 }, (_, i) => i))
+    expect(first).toContain(`height="${Math.floor((2758 * 20) / 22)}"`)
     const t = texts(x)
     expect(t).toContain('( 12 )')
     expect(t).toContain('  사업단명：청춘식당')
     expect(t).toContain('  참여자 성명: 참여자2')
-    expect(t.some((v) => v.startsWith('오전반 · 2/2쪽 · (예정) 줄은 12/21(월) 다음 날부터'))).toBe(true)
+    expect(t).toContain('22') // 연번 22
     expect(t).toContain('12/1')
+    expect(t).toContain('12/31')
     expect(t).toContain('06:30~10:30')
     expect(t).toContain('/') // 12/9 결근
-    expect(t).toContain('(예정) 06:30~10:30')
+    expect(t.join('')).not.toContain('(예정)') // 아직 오지 않은 날에도 붙이지 않는다
+    expect(t).toContain('오전반')
+    expect(x.match(/<hp:pic /g)!.length).toBe(2) // 쪽마다 기관 로고
+    expect(x.match(/<hp:footer /g)!.length).toBe(1)
     expect(t).toContain(`${s.workedDays}일 / 49시간`)
     expect(t).toContain('1일')
     expect(t.join('')).not.toContain('케이터링')
+  })
+
+  it('20줄 이하는 서식 그대로, 25줄을 넘으면 다음 장', () => {
+    const few = { ...input(1), sheets: [{ ...sheet('가'), lines: sheet('가').lines.slice(0, 12) }] }
+    expect(buildTimesheetSection(section, few)).toContain('rowCnt="26"')
+    const many = { ...input(1), sheets: [{ ...sheet('가'), lines: [...sheet('가').lines, ...sheet('가').lines.slice(0, 6)] }] }
+    const x = buildTimesheetSection(section, many)
+    expect(x.match(/<hp:tbl /g)!.length).toBe(2)
+    expect(texts(x).some((v) => v.includes('2/2쪽'))).toBe(true)
   })
 
   it('zip: mimetype 이 맨 앞, 압축 없음', async () => {

@@ -3,7 +3,7 @@
   hwpx 는 XML 파일 몇 개를 zip 으로 묶은 것이라 브라우저에서 바로 만든다(압축 없이 묶기만 해도 한글이 연다).
   한 사람 = 한 쪽(날짜 20줄). 20줄을 넘으면 같은 사람 쪽이 하나 더 붙는다.
 */
-import { hoursText, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet } from './calc'
+import { hoursText, type DayLine, type PersonSheet } from './calc'
 
 export interface HwpxInput {
   sheets: PersonSheet[]
@@ -13,13 +13,13 @@ export interface HwpxInput {
   plannedAfter: string // 이 날 다음부터 근무 예정
 }
 
-const ROWS = 20
+const BASE_ROWS = 20 // 기관 서식의 줄 수
+const MAX_ROWS = 25 // 한 장에 넣는 최대 줄 수(줄 높이를 줄여 맞춘다)
 const FIRST_ROW = 3 // 표에서 1번 줄의 행 번호
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 /** 일자 칸이 좁아(서식 그대로) 요일 없이 월/일만 */
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
-const mdw = (d: string) => `${md(d)}(${WEEKDAY_KO[weekdayOf(d)]})`
 
 /** 표의 (행, 열) 칸 글자를 바꾼다. 칸에 글자가 여럿이면 마지막 것만 바꾸고 나머지는 비운다. */
 export function setCell(xml: string, row: number, col: number, text: string): string {
@@ -41,16 +41,52 @@ export function setCell(xml: string, row: number, col: number, text: string): st
   return xml.slice(0, start) + tc + xml.slice(end)
 }
 
+/**
+ * 날짜 줄을 20줄에서 n줄(최대 25)로 늘린다 — 평일이 20일을 넘는 달에도 1인 1장이 되게.
+ * 마지막 날짜 줄을 복사해 붙이고, 그 아래 줄(비고·근무 결과)의 행 번호를 밀고, 날짜 줄 높이를 줄여 표 전체 높이를 지킨다.
+ */
+export function growRows(page: string, n: number): string {
+  const extra = n - BASE_ROWS
+  if (extra <= 0) return page
+  const lastData = FIRST_ROW + BASE_ROWS - 1 // 22
+  let x = page
+  // 1) 아래 줄들의 행 번호를 뒤에서부터 민다(비고 23, 근무 결과 24·25)
+  for (let r = lastData + 3; r > lastData; r--) x = x.split(`rowAddr="${r}"/>`).join(`rowAddr="${r + extra}"/>`)
+  // 2) 마지막 날짜 줄을 복사
+  const rows = [...x.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)]
+  const src = rows[lastData]
+  if (!src) throw new Error('출근부 서식의 날짜 줄을 찾지 못했습니다')
+  const clones = Array.from({ length: extra }, (_, i) => src[0].split(`rowAddr="${lastData}"/>`).join(`rowAddr="${lastData + 1 + i}"/>`)).join('')
+  const at = src.index! + src[0].length
+  x = x.slice(0, at) + clones + x.slice(at)
+  x = x.replace(/rowCnt="(\d+)"/, (_m, c) => `rowCnt="${Number(c) + extra}"`)
+  // 3) 날짜 줄 높이를 줄인다
+  const all = [...x.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)]
+  let out = ''
+  let pos = 0
+  all.forEach((m, i) => {
+    out += x.slice(pos, m.index!)
+    const isData = i >= FIRST_ROW && i < FIRST_ROW + n
+    out += isData ? m[0].replace(/(<hp:cellSz width="\d+" height=")(\d+)(")/g, (_m, a, h, b) => `${a}${Math.floor((Number(h) * BASE_ROWS) / n)}${b}`) : m[0]
+    pos = m.index! + m[0].length
+  })
+  x = out + x.slice(pos)
+  // 4) 늘어난 줄의 연번
+  for (let i = 0; i < extra; i++) x = setCell(x, lastData + 1 + i, 0, String(BASE_ROWS + 1 + i))
+  return x
+}
+
 function timeText(l: DayLine): string {
   if (l.kind === 'absent') return '/'
   if (l.kind === 'excused') return '인정 결석'
   if (l.kind === 'unknown') return '확인 필요'
-  return `${l.kind === 'planned' ? '(예정) ' : ''}${l.inTime}~${l.outTime}`
+  return `${l.inTime}~${l.outTime}` // 아직 오지 않은 날도 시간만 적는다(「(예정)」을 붙이지 않는다)
 }
 
 /** 한 쪽(문단 하나 = 제목 + 표)을 채운다 */
-function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine[], pageIdx: number, pageCount: number): string {
-  let x = page.replace('<hp:t>( 9 )</hp:t>', `<hp:t>( ${Number(input.month.slice(5))} )</hp:t>`)
+function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine[], pageIdx: number, pageCount: number, rows: number): string {
+  let x = growRows(page, rows).replace('<hp:t>( 9 )</hp:t>', `<hp:t>( ${Number(input.month.slice(5))} )</hp:t>`)
+  const extra = rows - BASE_ROWS
   x = setCell(x, 0, 0, `  사업단명：${input.orgName}`)
   x = setCell(x, 0, 4, `  참여자 성명: ${p.name}`)
   lines.forEach((l, i) => {
@@ -63,10 +99,10 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   const last = pageIdx === pageCount - 1
   const team = p.team === 'am' ? '오전반' : p.team === 'pm' ? '오후반' : ''
   const notes = [team, pageCount > 1 ? `${pageIdx + 1}/${pageCount}쪽` : '']
-  if (last && p.plannedDays) notes.push(`(예정) 줄은 ${mdw(input.plannedAfter)} 다음 날부터 근무 예정 ${p.plannedDays}일 · ${hoursText(p.plannedMinutes)}, 근무한 날 서명`)
-  x = setCell(x, 23, 2, notes.filter(Boolean).join(' · '))
-  x = setCell(x, 24, 3, last ? `${p.workedDays}일 / ${hoursText(p.minutes)}` : '')
-  x = setCell(x, 25, 3, last ? `${p.absentDays}일` : '')
+  // 비고는 한 줄에 들어가야 한다 — 두 줄이 되면 표가 길어져 아래 기관 로고가 다음 쪽으로 밀린다
+  x = setCell(x, 23 + extra, 2, notes.filter(Boolean).join(' · '))
+  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays}일 / ${hoursText(p.minutes)}` : '')
+  x = setCell(x, 25 + extra, 3, last ? `${p.absentDays}일` : '')
   return x
 }
 
@@ -87,6 +123,7 @@ export function buildTimesheetSection(section: string, input: HwpxInput): string
   const head = section.slice(0, firstP)
   const page = section.slice(firstP, footerP)
   const footer = section.slice(footerP, close)
+  const footerRest = footer.replace(/<hp:ctrl><hp:footer[\s\S]*?<\/hp:footer><\/hp:ctrl>/, '')
   // 두 번째 쪽부터: 구역 설정(secPr)이 든 첫 글자 묶음을 빼고 쪽 나눔
   const pageNoSec = page
     .replace(/<hp:run charPrIDRef="\d+"><hp:secPr[\s\S]*?<\/hp:run>/, '')
@@ -95,13 +132,15 @@ export function buildTimesheetSection(section: string, input: HwpxInput): string
   const out: string[] = []
   let n = 0
   for (const p of input.sheets) {
+    const rows = Math.min(MAX_ROWS, Math.max(BASE_ROWS, p.lines.length))
     const chunks: DayLine[][] = []
-    for (let i = 0; i < Math.max(p.lines.length, 1); i += ROWS) chunks.push(p.lines.slice(i, i + ROWS))
+    for (let i = 0; i < Math.max(p.lines.length, 1); i += rows) chunks.push(p.lines.slice(i, i + rows))
     chunks.forEach((lines, pi) => {
-      let x = fillPage(n === 0 ? page : pageNoSec, input, p, lines, pi, chunks.length)
+      let x = fillPage(n === 0 ? page : pageNoSec, input, p, lines, pi, chunks.length, rows)
       x = x.replace(/(<hp:tbl id=")(\d+)/, (_m, a, id) => `${a}${Number(id) + n}`)
       out.push(x)
-      if (n === 0) out.push(footer)
+      // 쪽마다 아래에 기관 로고 문단을 붙인다. 쪽 바닥글 정의는 첫 쪽에만 두고, 그림 번호는 겹치지 않게 민다
+      out.push(n === 0 ? footer : footerRest.replace(/(<hp:pic id=")(\d+)/, (_m, a, id) => `${a}${Number(id) + n * 10}`).replace(/( instid=")(\d+)/, (_m, a, id) => `${a}${Number(id) + n * 10}`))
       n++
     })
   }

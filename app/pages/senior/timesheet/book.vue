@@ -3,7 +3,7 @@
   · 정리할 기록이 남았으면 「정리하기」(옆에서 목록이 열림), 없으면 「출근부 출력」 — Gusto 의 「다음 할 일 하나」
   · 칸을 누르면 고치기, 이름을 누르면 그 사람 서랍(기록 / 출근부·명세서) — 시프티 달력형, Jibble
   · 출력은 「출력」 하나, 가끔 바꾸는 것은 「설정」 하나에 모았다
-  계산·저장은 첫 화면(index.vue)과 같다(features/timesheet/usePage.ts). 둘 중 하나를 고르면 다른 쪽 파일만 지우면 된다.
+  상태·계산·저장은 features/timesheet/usePage.ts 에 있다.
 -->
 <script setup lang="ts">
 import { WEEKDAY_KO, ISSUE_LABELS } from '~/features/timesheet/calc'
