@@ -55,6 +55,8 @@ const editable = (l: DayLine | undefined) => !!l && ((!!l.shiftId && l.date <= p
 
 const MARGIN = 10 // 지각·조퇴는 10분 넘게 차이 날 때만 표시
 type Tone = 'ok' | 'late' | 'planned' | 'fix' | 'off'
+/** 기록이 아예 없는 칸 — 붉은 바탕에 「–」만(글씨가 화면을 덮지 않게). 누락·시간 확인은 글자로 */
+const isEmpty = (l: DayLine) => l.kind === 'unknown' && l.issues.includes('no_record')
 function toneOf(l: DayLine): Tone {
   if (l.kind === 'planned') return 'planned'
   if (l.kind === 'unknown' || l.issues.some((i) => i !== 'edited')) return 'fix'
@@ -69,7 +71,7 @@ const TONE: Record<Tone, string> = {
   off: 'text-slate-600',
 }
 function text(l: DayLine): string {
-  if (l.kind === 'unknown') return l.issues.includes('missing_checkout') ? '퇴근\n누락' : l.issues.includes('missing_checkin') ? '출근\n누락' : '없음'
+  if (l.kind === 'unknown') return l.issues.includes('missing_checkout') ? '퇴근\n누락' : l.issues.includes('missing_checkin') ? '출근\n누락' : '–'
   if (l.kind === 'absent') return '/'
   if (l.kind === 'excused') return '인정'
   if (l.issues.includes('odd_time') || l.issues.includes('beyond_schedule')) return '확인'
@@ -82,6 +84,7 @@ function tip(p: PersonSheet, l: DayLine) {
   const parts = [`${p.name} ${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`]
   if (l.kind === 'planned') parts.push('근무 예정')
   if (w) parts.push(`예정 ${w.start}–${w.end}`)
+  if (isEmpty(l)) parts.push('찍힌 기록 없음')
   if (l.rawIn || l.rawOut) parts.push(`기록 ${l.rawIn ?? ''}–${l.rawOut ?? ''}`)
   if (l.kind === 'worked') parts.push(`출근부 ${l.inTime}–${l.outTime} · ${hmText(l.minutes)}`)
   if (l.lateBy) parts.push(`${l.lateBy}분 늦게 옴`)
@@ -146,7 +149,7 @@ const sum = computed(() => ({
                 type="button"
                 class="relative block h-10 w-full text-center"
                 :class="[
-                  selecting && isSelected(p, lineOf(p, d)!) ? 'tl-picked bg-blue-100 font-semibold text-blue-900' : TONE[toneOf(lineOf(p, d)!)],
+                  selecting && isSelected(p, lineOf(p, d)!) ? 'tl-picked bg-blue-100 font-semibold text-blue-900' : isEmpty(lineOf(p, d)!) ? 'bg-rose-50 text-rose-400' : TONE[toneOf(lineOf(p, d)!)],
                   text(lineOf(p, d)!).includes('\n') ? 'whitespace-pre-line text-xs leading-tight' : 'whitespace-nowrap',
                   selecting ? (selectable(lineOf(p, d)) ? 'cursor-pointer' : 'cursor-default opacity-40') : editable(lineOf(p, d)) ? 'cursor-pointer hover:bg-blue-50 hover:text-blue-800' : 'cursor-default',
                 ]"

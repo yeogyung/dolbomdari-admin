@@ -213,7 +213,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       />
 
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
-        <p>✓ 출근 &nbsp; / 결석 &nbsp; ○ 근무 예정 &nbsp; <span class="bg-rose-50 px-1 font-semibold text-rose-700">붉은 칸</span> 정리할 기록 &nbsp; <i class="mb-0.5 inline-block size-1.5 rounded-full bg-blue-500 align-middle" /> 담당자가 고친 기록</p>
+        <p>✓ 출근 &nbsp; / 결석 &nbsp; ○ 근무 예정 &nbsp; <span class="bg-rose-50 px-1.5 text-rose-400">–</span> 기록 없음 &nbsp; <span class="bg-rose-50 px-1 font-semibold text-rose-700">붉은 칸</span> 정리할 기록 &nbsp; <i class="mb-0.5 inline-block size-1.5 rounded-full bg-blue-500 align-middle" /> 담당자가 고친 기록</p>
         <p class="flex items-center gap-4">
           <label class="flex cursor-pointer items-center gap-1.5"><input v-model="showHours" type="checkbox" class="size-4" /> 칸에 근무시간 보기</label>
           <span>{{ t.loading ? '불러오는 중' : `${t.loadedAt} 기준` }}</span>
