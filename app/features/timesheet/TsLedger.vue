@@ -12,8 +12,28 @@ const props = defineProps<{
   today: string
   plannedAfter: string
   showHours: boolean
+  /** 여러 칸 고르기 — 켜면 칸을 눌렀을 때 고치기 대신 고른다(붉은 칸만) */
+  selecting?: boolean
+  selected?: Set<string>
 }>()
-const emit = defineEmits<{ edit: [person: PersonSheet, line: DayLine]; person: [person: PersonSheet] }>()
+const emit = defineEmits<{ edit: [person: PersonSheet, line: DayLine]; person: [person: PersonSheet]; select: [keys: string[]] }>()
+
+const keyOf = (p: PersonSheet, l: DayLine) => `${p.directoryId}|${l.date}`
+/** 고를 수 있는 칸 = 정리할 기록(붉은 칸) 가운데 오늘까지의 것 */
+const selectable = (l: DayLine | undefined) => !!l && !!l.shiftId && l.date <= props.today && toneOf(l) === 'fix'
+const isSelected = (p: PersonSheet, l: DayLine) => !!props.selected?.has(keyOf(p, l))
+function clickCell(p: PersonSheet, l: DayLine) {
+  if (props.selecting) return void (selectable(l) && emit('select', [keyOf(p, l)]))
+  if (editable(l)) emit('edit', p, l)
+}
+function clickName(p: PersonSheet) {
+  if (!props.selecting) return void emit('person', p)
+  emit('select', p.lines.filter(selectable).map((l) => keyOf(p, l)))
+}
+function clickDay(d: string) {
+  if (!props.selecting) return
+  emit('select', props.sheets.flatMap((p) => p.lines.filter((l) => l.date === d && selectable(l)).map((l) => keyOf(p, l))))
+}
 
 /** 주말은 기록이 있는 날만 보인다 */
 const visibleDays = computed(() =>
@@ -89,7 +109,9 @@ const sum = computed(() => ({
               v-for="d in visibleDays"
               :key="d"
               class="sticky top-0 z-20 min-w-9 border-b border-r border-slate-200 bg-slate-50 px-0 py-1.5 text-center font-normal"
-              :class="[isOff(d) ? 'text-rose-500' : '', d === firstPlanned ? 'tl-edge' : '']"
+              :class="[isOff(d) ? 'text-rose-500' : '', d === firstPlanned ? 'tl-edge' : '', selecting ? 'cursor-pointer hover:bg-blue-50' : '']"
+              :title="selecting ? '이 날의 붉은 칸 모두 고르기' : undefined"
+              @click="clickDay(d)"
             >
               <div class="font-semibold" :class="d === today ? 'text-blue-700' : 'text-slate-800'">{{ Number(d.slice(8)) }}</div>
               <div class="text-sm" :class="d === today ? 'font-semibold text-blue-700' : ''">{{ d === today ? '오늘' : WEEKDAY_KO[weekdayOf(d)] }}</div>
@@ -111,7 +133,7 @@ const sum = computed(() => ({
           </tr>
           <tr v-for="p in g.people" :key="p.directoryId" class="group">
             <td class="sticky left-0 z-10 whitespace-nowrap border-b border-r border-slate-200 border-r-slate-300 bg-white px-3 py-1 group-hover:bg-slate-50">
-              <button type="button" class="text-left font-semibold text-slate-900 hover:text-blue-700 hover:underline" @click="emit('person', p)">{{ p.name }}</button>
+              <button type="button" class="text-left font-semibold text-slate-900 hover:text-blue-700 hover:underline" :title="selecting ? '이 사람의 붉은 칸 모두 고르기' : undefined" @click="clickName(p)">{{ p.name }}</button>
             </td>
             <td
               v-for="d in visibleDays"
@@ -123,9 +145,13 @@ const sum = computed(() => ({
                 v-if="lineOf(p, d)"
                 type="button"
                 class="relative block h-10 w-full text-center"
-                :class="[TONE[toneOf(lineOf(p, d)!)], text(lineOf(p, d)!).includes('\n') ? 'whitespace-pre-line text-xs leading-tight' : 'whitespace-nowrap', editable(lineOf(p, d)) ? 'cursor-pointer hover:bg-blue-50 hover:text-blue-800' : 'cursor-default']"
+                :class="[
+                  selecting && isSelected(p, lineOf(p, d)!) ? 'tl-picked bg-blue-100 font-semibold text-blue-900' : TONE[toneOf(lineOf(p, d)!)],
+                  text(lineOf(p, d)!).includes('\n') ? 'whitespace-pre-line text-xs leading-tight' : 'whitespace-nowrap',
+                  selecting ? (selectable(lineOf(p, d)) ? 'cursor-pointer' : 'cursor-default opacity-40') : editable(lineOf(p, d)) ? 'cursor-pointer hover:bg-blue-50 hover:text-blue-800' : 'cursor-default',
+                ]"
                 :title="tip(p, lineOf(p, d)!)"
-                @click="editable(lineOf(p, d)) && emit('edit', p, lineOf(p, d)!)"
+                @click="clickCell(p, lineOf(p, d)!)"
               >
                 {{ text(lineOf(p, d)!) }}
                 <i v-if="lineOf(p, d)!.issues.includes('edited')" class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500" />
@@ -160,6 +186,7 @@ const sum = computed(() => ({
 
 <style>
 .tl-edge { box-shadow: inset 2px 0 0 #64748b; }
+.tl-picked { box-shadow: inset 0 0 0 2px #2563eb; }
 .tl-sum { box-shadow: inset 1px 0 0 #cbd5e1; }
 .tl-foot { box-shadow: inset 0 1px 0 #cbd5e1; }
 .tl-foot.tl-sum { box-shadow: inset 1px 1px 0 #cbd5e1; }

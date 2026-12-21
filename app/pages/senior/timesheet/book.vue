@@ -18,6 +18,18 @@ const t = reactive(useTimesheetPage())
 
 const showHours = ref(false)
 const fixOpen = ref(false)
+/** 표에서 여러 칸 고르기 — 고른 칸은 「정리하기」 목록의 선택과 같은 것을 쓴다(한꺼번에 처리도 같은 동작) */
+const selecting = ref(false)
+function toggleKeys(keys: string[]) {
+  const next = new Set(t.selected)
+  const allIn = keys.length > 0 && keys.every((k) => next.has(k))
+  for (const k of keys) allIn ? next.delete(k) : next.add(k)
+  t.selected = next
+}
+function stopSelecting() {
+  selecting.value = false
+  t.selected = new Set()
+}
 const menuOpen = ref(false)
 const settingsOpen = ref(false)
 const drawerTab = ref<'records' | 'docs'>('records')
@@ -167,8 +179,23 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           <b>정리할 기록이 없습니다.</b>
           <span class="ml-3 text-slate-500">{{ t.md(t.cutoffDate) }} 마감<template v-if="t.totals.plannedDays"> · 남은 날은 근무 예정으로 들어갑니다</template></span>
         </p>
-        <button v-if="t.totals.issues" type="button" :class="BTN_PRIMARY" @click="fixOpen = true">정리하기</button>
+        <span v-if="t.totals.issues" class="flex gap-2">
+          <button type="button" :class="BTN" @click="selecting ? stopSelecting() : (selecting = true)">{{ selecting ? '고르기 끝' : '표에서 여러 칸 고르기' }}</button>
+          <button type="button" :class="BTN_PRIMARY" @click="fixOpen = true">정리하기</button>
+        </span>
         <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 출력</button>
+      </div>
+
+      <!-- 여러 칸 고르기 -->
+      <div v-if="selecting" class="flex flex-wrap items-center gap-2 border border-blue-200 bg-blue-50 px-4 py-2.5">
+        <template v-if="t.selectedRows.length">
+          <b class="mr-1 text-slate-900">{{ t.selectedRows.length }}칸을</b>
+          <button type="button" :class="BTN" @click="t.askBulk('present')">예정 시간대로 출근</button>
+          <button type="button" :class="BTN" @click="t.askBulk('absent')">결석</button>
+          <button type="button" :class="BTN" title="출결 기록은 그대로 두고 출근부에서만 뺍니다" @click="t.bulkOffDay">쉬는 날</button>
+          <button type="button" class="ml-2 text-sm text-slate-600 hover:underline" @click="t.selected = new Set()">선택 풀기</button>
+        </template>
+        <p v-else class="text-slate-700">붉은 칸을 눌러 고르세요. 이름을 누르면 그 사람의 붉은 칸 전부, 날짜를 누르면 그날의 붉은 칸 전부를 고릅니다.</p>
       </div>
 
       <TsLedger
@@ -178,8 +205,11 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         :today="t.todayStr()"
         :planned-after="t.plannedAfter"
         :show-hours="showHours"
+        :selecting="selecting"
+        :selected="t.selected"
         @edit="t.openEditor"
         @person="openPerson"
+        @select="toggleKeys"
       />
 
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
