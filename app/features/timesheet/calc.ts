@@ -399,17 +399,34 @@ export const ISSUE_LABELS: Record<Issue, string> = {
 }
 
 /** 청춘식당 기본 규칙(부록 A 실제 기록 기준, 기관 확인 전) */
+/** 날짜가 고정된 공휴일(월-일). 설·추석·대체공휴일처럼 해마다 바뀌는 날은 설정에서 직접 넣는다 */
+const FIXED_HOLIDAYS = ['01-01', '03-01', '05-05', '06-06', '08-15', '10-03', '10-09', '12-25']
+
+/** 그 달의 기본 마감일(23일)·지급일(다음 달 5일) */
+export function monthDefaults(month: string): { cutoffDate: string; payDate: string } {
+  const [y = 0, m = 1] = month.split('-').map(Number)
+  const next = new Date(Date.UTC(y, m, 5))
+  return { cutoffDate: `${month}-23`, payDate: `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-05` }
+}
+
+/**
+ * 청춘식당 기준 기본값. 오후반은 2026-12-07 부터 10:30–14:30 이다(그 전 12/1~6 은 10:00–14:00).
+ * 다른 근무지는 설정에서 근무시간을 맞춰야 한다(아직 근무표의 시간을 자동으로 쓰지 않는다).
+ */
 export function defaultRules(month: string, cutoffDate: string): TimesheetRules {
+  const pm: ScheduleWindow[] =
+    month === '2026-12'
+      ? [
+          { team: 'pm', from: `${month}-01`, to: `${month}-06`, start: '10:00', end: '14:00' },
+          { team: 'pm', from: `${month}-07`, start: '10:30', end: '14:30' },
+        ]
+      : [{ team: 'pm', from: `${month}-01`, start: month < '2026-12' ? '10:00' : '10:30', end: month < '2026-12' ? '14:00' : '14:30' }]
   return {
-    windows: [
-      { team: 'am', from: `${month}-01`, start: '06:30', end: '10:30' },
-      { team: 'pm', from: `${month}-01`, to: `${month}-06`, start: '10:00', end: '14:00' },
-      { team: 'pm', from: `${month}-07`, start: '10:30', end: '14:30' },
-    ],
+    windows: [{ team: 'am', from: `${month}-01`, start: '06:30', end: '10:30' }, ...pm],
     breaks: [{ minWorkMinutes: 240, breakMinutes: 30 }],
     hourlyWage: 10500,
     cutoffDate,
-    holidays: ['2026-12-25'],
+    holidays: FIXED_HOLIDAYS.filter((d) => d.startsWith(month.slice(5))).map((d) => `${month.slice(0, 4)}-${d}`),
   }
 }
 

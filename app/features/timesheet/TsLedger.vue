@@ -121,7 +121,7 @@ const sum = computed(() => ({
             </th>
             <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum">
               <div class="flex w-56">
-                <span class="w-14 shrink-0 py-2 text-right">일수</span>
+                <span class="w-14 shrink-0 py-2 text-right" title="근무한 날 + 근무 예정">일수</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">시간</span>
                 <span class="w-24 shrink-0 py-2 pr-3 text-right">지급액</span>
               </div>

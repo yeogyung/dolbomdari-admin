@@ -212,3 +212,15 @@ describe('오늘 근무가 끝나기 전', () => {
     expect([l.kind, l.rawIn, s.issueCount]).toEqual(['planned', '06:28', 0])
   })
 })
+
+describe('달마다 기본값', () => {
+  it('마감일·지급일·공휴일은 그 달 기준', async () => {
+    const { monthDefaults } = await import('../app/features/timesheet/calc')
+    expect(monthDefaults('2027-01')).toEqual({ cutoffDate: '2027-01-23', payDate: '2027-02-05' })
+    expect(monthDefaults('2026-12')).toEqual({ cutoffDate: '2026-12-23', payDate: '2027-01-05' })
+    expect(defaultRules('2027-01', '2027-01-23').holidays).toEqual(['2027-01-01'])
+    expect(defaultRules('2026-12', '2026-12-23').holidays).toEqual(['2026-12-25'])
+    // 12월 뒤로는 오후반 10:30–14:30 하나
+    expect(defaultRules('2027-01', '2027-01-23').windows.filter((w) => w.team === 'pm')).toEqual([{ team: 'pm', from: '2027-01-01', start: '10:30', end: '14:30' }])
+  })
+})

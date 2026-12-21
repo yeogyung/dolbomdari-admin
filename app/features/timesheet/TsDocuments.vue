@@ -17,7 +17,11 @@ const props = defineProps<{
   births: Record<string, string | undefined>
 }>()
 
-const ROWS = 20
+/** 서식은 20줄. 평일이 20일을 넘는 달(22~23일)은 줄 높이를 줄여 한 장에 넣는다. 25줄을 넘으면 다음 장으로 */
+const BASE_ROWS = 20
+const MAX_ROWS = 25
+const rowsOf = (p: PersonSheet) => Math.min(MAX_ROWS, Math.max(BASE_ROWS, p.lines.length))
+const rowHeight = (p: PersonSheet) => `${Math.floor((24 * BASE_ROWS) / rowsOf(p))}pt`
 const monthNum = computed(() => Number(props.month.slice(5)))
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAY_KO[weekdayOf(d)]})`
 const won = (n: number) => (n ? n.toLocaleString('ko-KR') : '-')
@@ -33,7 +37,8 @@ function timeText(l: DayLine) {
 }
 function pagesOf(p: PersonSheet) {
   const pages: DayLine[][] = []
-  for (let i = 0; i < Math.max(p.lines.length, 1); i += ROWS) pages.push(p.lines.slice(i, i + ROWS))
+  const n = rowsOf(p)
+  for (let i = 0; i < Math.max(p.lines.length, 1); i += n) pages.push(p.lines.slice(i, i + n))
   return pages
 }
 const content = (l: DayLine | undefined) =>
@@ -55,7 +60,7 @@ const content = (l: DayLine | undefined) =>
               </tr>
             </tbody>
           </table>
-          <table class="ts-grid">
+          <table class="ts-grid" :style="{ '--ts-row': rowHeight(p) }">
             <thead>
               <tr>
                 <th rowspan="2" style="width: 7%">연번</th>
@@ -67,8 +72,8 @@ const content = (l: DayLine | undefined) =>
               <tr><th style="width: 13%">참여자</th><th style="width: 13%">담당자</th></tr>
             </thead>
             <tbody>
-              <tr v-for="i in ROWS" :key="i" :class="{ planned: pg[i - 1]?.kind === 'planned', unknown: pg[i - 1]?.kind === 'unknown' }">
-                <td>{{ pi * ROWS + i }}</td>
+              <tr v-for="i in rowsOf(p)" :key="i" :class="{ planned: pg[i - 1]?.kind === 'planned', unknown: pg[i - 1]?.kind === 'unknown' }">
+                <td>{{ pi * rowsOf(p) + i }}</td>
                 <td>{{ pg[i - 1] ? md(pg[i - 1]!.date) : '/' }}</td>
                 <td>
                   <template v-if="pg[i - 1]"><span v-if="pg[i - 1]!.kind === 'planned'">(예정) </span>{{ timeText(pg[i - 1]!) }}</template>
@@ -157,7 +162,7 @@ const content = (l: DayLine | undefined) =>
 .ts-docs .ts-grid th, .ts-docs .ts-grid td, .ts-docs .ts-foot td, .ts-docs .ps-grid th, .ts-docs .ps-grid td {
   border: 1px solid #222; padding: 3.5pt 4pt; text-align: center;
 }
-.ts-docs .ts-grid td { height: 24pt; }
+.ts-docs .ts-grid td { height: var(--ts-row, 24pt); }
 .ts-docs th { background: #f1f1f1; font-weight: 600; }
 .ts-docs .planned td { color: #666; background: #f5f5f5; }
 .ts-docs .unknown td { color: #b42318; }

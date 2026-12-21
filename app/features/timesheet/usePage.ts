@@ -11,6 +11,7 @@ import {
   defaultRules,
   hmText,
   hoursNum,
+  monthDefaults,
   ISSUE_LABELS,
   recordsUntil,
   seoulMinutes,
@@ -82,10 +83,12 @@ export function useTimesheetPage() {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey.value) ?? 'null')
       overrides.value = saved?.overrides ?? {}
+      // 달을 바꾸면 마감일·지급일도 그 달 기준으로 잡는다(앞 달 날짜가 남으면 기록이 하나도 안 읽힌다)
+      const d = monthDefaults(month.value)
+      cutoffDate.value = saved?.cutoffDate ?? d.cutoffDate
+      payDate.value = saved?.payDate ?? d.payDate
       rules.value = saved?.rules ?? defaultRules(month.value, cutoffDate.value)
       workContent.value = saved?.workContent ?? { am: '오전조 근무', pm: '오후조 근무' }
-      if (saved?.payDate) payDate.value = saved.payDate
-      if (saved?.cutoffDate) cutoffDate.value = saved.cutoffDate
       orgNameOverride.value = saved?.orgName ?? ''
     } catch {
       overrides.value = {}
@@ -616,10 +619,13 @@ export function useTimesheetPage() {
       const w = r.line.team ? windowFor(rules.value, r.line.team, r.line.date) : null
       try {
         if (!r.line.shiftId) throw new Error('기록 없음')
+        // 이미 찍힌 출근·퇴근 시각은 지우지 않는다 — 빈 쪽만 예정 시각으로 채운다
+        const had = shift?.attendance
+        const keep = (iso: string | null | undefined) => (iso ? new Date(iso).toISOString() : null)
         await api.patchAttendance(r.line.shiftId, {
           status: job.action,
-          startedAt: job.action === 'present' && w ? isoAt(r.line.date, w.start) : null,
-          endedAt: job.action === 'present' && w ? isoAt(r.line.date, w.end) : null,
+          startedAt: job.action === 'present' ? (keep(had?.started_at) ?? (w ? isoAt(r.line.date, w.start) : null)) : null,
+          endedAt: job.action === 'present' ? (keep(had?.ended_at) ?? (w ? isoAt(r.line.date, w.end) : null)) : null,
           method: 'manual',
           memo: null,
           expectedUpdatedAt: shift ? attendanceVersion(shift) : undefined,
