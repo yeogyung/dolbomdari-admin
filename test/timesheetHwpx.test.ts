@@ -55,7 +55,7 @@ describe('출근부 hwpx', () => {
     const first = x.slice(0, x.indexOf('</hp:tbl>'))
     const rows = [...first.matchAll(/rowAddr="(\d+)"/g)].map((m) => Number(m[1]))
     expect([...new Set(rows)].sort((a, b) => a - b)).toEqual(Array.from({ length: 28 }, (_, i) => i))
-    expect(first).toContain(`height="${Math.floor((2758 * 20) / 22)}"`)
+    expect(first).toContain(`height="${Math.floor((2758 * 20 - 2400) / 22)}"`) // 한 줄 남짓 여유를 둔다
     const t = texts(x)
     expect(t).toContain('( 12 )')
     expect(t).toContain('  사업단명：청춘식당')
@@ -69,7 +69,7 @@ describe('출근부 hwpx', () => {
     expect(t).toContain('오전반')
     expect(x.match(/<hp:pic /g)!.length).toBe(2) // 쪽마다 기관 로고
     expect(x.match(/<hp:footer /g)!.length).toBe(1)
-    expect(t).toContain(`${s.workedDays}일 / 49시간`)
+    expect(t).toContain(`${s.workedDays}일/49시간`)
     expect(t).toContain('1일')
     expect(t.join('')).not.toContain('케이터링')
   })

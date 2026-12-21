@@ -47,7 +47,7 @@ export function setCell(xml: string, row: number, col: number, text: string): st
  */
 export function growRows(page: string, n: number): string {
   const extra = n - BASE_ROWS
-  if (extra <= 0) return page
+  if (extra <= 0) return shrinkDataRows(page, BASE_ROWS)
   const lastData = FIRST_ROW + BASE_ROWS - 1 // 22
   let x = page
   // 1) 아래 줄들의 행 번호를 뒤에서부터 민다(비고 23, 근무 결과 24·25)
@@ -61,20 +61,34 @@ export function growRows(page: string, n: number): string {
   x = x.slice(0, at) + clones + x.slice(at)
   x = x.replace(/rowCnt="(\d+)"/, (_m, c) => `rowCnt="${Number(c) + extra}"`)
   // 3) 날짜 줄 높이를 줄인다
+  x = shrinkDataRows(x, n)
+  // 4) 늘어난 줄의 연번
+  for (let i = 0; i < extra; i++) x = setCell(x, lastData + 1 + i, 0, String(BASE_ROWS + 1 + i))
+  return x
+}
+
+/**
+ * 날짜 줄 높이를 맞춘다 — 20줄 높이에서 한 줄 남짓(SLACK)을 뺀 만큼을 n줄이 나눠 쓴다.
+ * 여유를 두는 이유: 어느 칸의 글자가 두 줄로 넘어가 표가 길어져도 아래 기관 로고가 다음 쪽으로 밀리지 않게.
+ */
+const SLACK = 2400 // HWPUNIT(1/100pt) — 약 24pt
+function shrinkDataRows(x: string, n: number): string {
   const all = [...x.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)]
   let out = ''
   let pos = 0
   all.forEach((m, i) => {
     out += x.slice(pos, m.index!)
     const isData = i >= FIRST_ROW && i < FIRST_ROW + n
-    out += isData ? m[0].replace(/(<hp:cellSz width="\d+" height=")(\d+)(")/g, (_m, a, h, b) => `${a}${Math.floor((Number(h) * BASE_ROWS) / n)}${b}`) : m[0]
+    out += isData
+      ? m[0].replace(/(<hp:cellSz width="\d+" height=")(\d+)(")/g, (_m, a, h, b) => `${a}${Math.floor((Number(h) * BASE_ROWS - SLACK) / n)}${b}`)
+      : m[0]
     pos = m.index! + m[0].length
   })
-  x = out + x.slice(pos)
-  // 4) 늘어난 줄의 연번
-  for (let i = 0; i < extra; i++) x = setCell(x, lastData + 1 + i, 0, String(BASE_ROWS + 1 + i))
-  return x
+  return out + x.slice(pos)
 }
+
+/** 근무 결과 칸은 좁다 — 「52시간 30분」은 두 줄이 되므로 「52시간30분」으로 붙여 쓴다 */
+const hoursCompact = (min: number) => hoursText(min).replace(' ', '')
 
 function timeText(l: DayLine): string {
   if (l.kind === 'absent') return '/'
@@ -101,7 +115,7 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   const notes = [team, pageCount > 1 ? `${pageIdx + 1}/${pageCount}쪽` : '']
   // 비고는 한 줄에 들어가야 한다 — 두 줄이 되면 표가 길어져 아래 기관 로고가 다음 쪽으로 밀린다
   x = setCell(x, 23 + extra, 2, notes.filter(Boolean).join(' · '))
-  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays}일 / ${hoursText(p.minutes)}` : '')
+  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays}일/${hoursCompact(p.minutes)}` : '')
   x = setCell(x, 25 + extra, 3, last ? `${p.absentDays}일` : '')
   return x
 }
