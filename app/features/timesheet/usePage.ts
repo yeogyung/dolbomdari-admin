@@ -1,0 +1,938 @@
+/*
+  출근부 화면의 상태·동작 모음 — 새 화면(pages/senior/timesheet/book.vue)이 쓴다.
+  첫 화면(index.vue)의 스크립트를 그대로 옮긴 것(화면 모양만 다르고 계산·저장은 같다). index.vue 를 지우면 이것만 남기면 된다.
+*/
+import type { AttendanceShift, Program, Worksite } from '~/types/dbo'
+import { downloadExcel, type ExcelColumn } from '~/utils/excel'
+import { attendanceVersion, isAttendanceConflict } from '~/utils/attendanceState'
+import {
+  buildPersonSheet,
+  datesOfMonth,
+  defaultRules,
+  hmText,
+  hoursNum,
+  ISSUE_LABELS,
+  recordsUntil,
+  WEEKDAY_KO,
+  weekdayOf,
+  weekdaysText,
+  windowFor,
+  type DayLine,
+  type DayRecord,
+  type EditForm,
+  type Issue,
+  type PersonSheet,
+  type TimesheetRules,
+} from '~/features/timesheet/calc'
+import { buildTimesheetHwpx } from '~/features/timesheet/hwpx'
+import { buildPayslipXlsx } from '~/features/timesheet/xlsx'
+import type { AttendanceChange } from '~/types/dbo'
+
+export interface Override {
+  weekdays?: number[]
+  educationMinutes?: number
+  holidayPay?: number
+  nightPay?: number
+  health?: number
+  employment?: number
+  other?: number
+  birth?: string
+  /** 「그날 근무 아님」으로 출근부에서 뺀 날(DB 에 쓰지 않음) */
+  offDates?: string[]
+  /** 담당이 이 사람 출근부를 다 봤다(이 브라우저에만) */
+  confirmed?: boolean
+  /** 예정 날 시간을 따로 정한 것 */
+  plannedTimes?: Record<string, { start: string; end: string }>
+}
+
+export function useTimesheetPage() {
+  const api = useDboAdmin()
+  const toast = useToast()
+  const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
+
+  // ── 조건 ───────────────────────────────────────────────
+  const worksites = ref<Worksite[]>([])
+  const programs = ref<Program[]>([])
+  const worksiteId = ref('')
+  const month = ref('2026-12')
+  const cutoffDate = ref('2026-12-23')
+  const payDate = ref('2027-01-05')
+  const orgNameOverride = ref('')
+  const rules = ref<TimesheetRules>(defaultRules(month.value, cutoffDate.value))
+  const workContent = ref<{ am: string; pm: string }>({ am: '오전조 근무', pm: '오후조 근무' })
+
+  const worksite = computed(() => worksites.value.find((w) => w.id === worksiteId.value) ?? null)
+  const orgName = computed(
+    () => orgNameOverride.value || programs.value.find((p) => p.id === worksite.value?.program_id)?.name || worksite.value?.name || '',
+  )
+  const monthLabel = computed(() => `${month.value.slice(0, 4)}년 ${Number(month.value.slice(5))}월`)
+  function shiftMonth(dir: 1 | -1) {
+    const [y = 0, m = 1] = month.value.split('-').map(Number)
+    const d = new Date(Date.UTC(y, m - 1 + dir, 1))
+    month.value = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  }
+
+  // ── 사람별 손 입력(이 브라우저에만) ──────────────────────
+  const overrides = ref<Record<string, Override>>({})
+  const storageKey = computed(() => `timesheet:${worksiteId.value}:${month.value}`)
+  let restoring = false
+  function restore() {
+    restoring = true
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey.value) ?? 'null')
+      overrides.value = saved?.overrides ?? {}
+      rules.value = saved?.rules ?? defaultRules(month.value, cutoffDate.value)
+      workContent.value = saved?.workContent ?? { am: '오전조 근무', pm: '오후조 근무' }
+      if (saved?.payDate) payDate.value = saved.payDate
+      if (saved?.cutoffDate) cutoffDate.value = saved.cutoffDate
+      orgNameOverride.value = saved?.orgName ?? ''
+    } catch {
+      overrides.value = {}
+    } finally {
+      nextTick(() => (restoring = false))
+    }
+  }
+  function persist() {
+    if (!worksiteId.value || restoring) return
+    localStorage.setItem(
+      storageKey.value,
+      JSON.stringify({
+        overrides: overrides.value,
+        rules: rules.value,
+        workContent: workContent.value,
+        payDate: payDate.value,
+        cutoffDate: cutoffDate.value,
+        orgName: orgNameOverride.value,
+      }),
+    )
+  }
+  watch([overrides, rules, workContent, payDate, cutoffDate, orgNameOverride], persist, { deep: true })
+  const ov = (id: string) => (overrides.value[id] ??= {})
+
+  // ── 불러오기(바꾸면 자동) ─────────────────────────────────
+  const shifts = ref<AttendanceShift[]>([])
+  const loading = ref(false)
+  const error = ref('')
+  const loadedAt = ref('')
+  let seq = 0
+  const LAST_WORKSITE_KEY = 'timesheet:lastWorksite'
+
+  async function loadMeta() {
+    try {
+      // 사업단 이름(서류의 사업단명)은 못 읽어도 근무지는 보여 준다 — 역할에 따라 사업단 목록이 막힐 수 있다
+      const [ws, ps] = await Promise.all([api.listAllWorksites(), api.listPrograms().catch(() => ({ items: [] as Program[] }))])
+      worksites.value = ws
+      programs.value = ps.items
+      // 마지막으로 고른 근무지를 기억한다(이 브라우저). 없거나 사라졌으면 청춘식당
+      const last = localStorage.getItem(LAST_WORKSITE_KEY)
+      worksiteId.value ||=
+        (last && ws.some((w) => w.id === last) ? last : '') || ws.find((w) => w.name.includes('청춘식당'))?.id || ''
+    } catch (e) {
+      error.value = dboErrorMessage(e)
+    }
+  }
+  async function load({ keepSettings = false } = {}) {
+    if (!worksiteId.value) return
+    const my = ++seq
+    loading.value = true
+    error.value = ''
+    if (!keepSettings) restore()
+    rules.value.cutoffDate = cutoffDate.value
+    rules.value.today = todayStr()
+    try {
+      const all: AttendanceShift[] = []
+      const last = datesOfMonth(month.value).at(-1)!
+      const until = recordsUntil(rules.value)
+      const to = until < last ? until : last
+      for (let page = 1; ; page++) {
+        const res = await api.listAttendance({ page, size: 100, from: `${month.value}-01`, to, worksiteId: worksiteId.value })
+        all.push(...res.items)
+        if (all.length >= res.total || !res.items.length) break
+      }
+      if (my !== seq) return
+      shifts.value = all
+      loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
+    } catch (e) {
+      if (my === seq) error.value = dboErrorMessage(e)
+    } finally {
+      if (my === seq) loading.value = false
+    }
+  }
+  onMounted(async () => {
+    await loadMeta()
+    await load()
+  })
+  watch([worksiteId, month], () => load())
+  watch(worksiteId, (id) => id && localStorage.setItem(LAST_WORKSITE_KEY, id))
+  watch(cutoffDate, (v) => {
+    rules.value.cutoffDate = v
+    if (!restoring) load({ keepSettings: true })
+  })
+
+  // ── 계산 ───────────────────────────────────────────────
+  const toRecord = (s: AttendanceShift): DayRecord => ({
+    shiftId: s.id,
+    date: s.work_date,
+    plannedStart: s.planned_start,
+    plannedEnd: s.planned_end,
+    startedAt: s.attendance?.started_at ?? null,
+    endedAt: s.attendance?.ended_at ?? null,
+    status: s.attendance?.status ?? null,
+    method: s.attendance?.method ?? null,
+    memo: s.attendance?.memo ?? null,
+    // updated_by 는 QR 출퇴근도 채운다(attendanceState.ts) — 손으로 넣은 기록만 「고친 기록」
+    edited: s.attendance?.method === 'manual',
+  })
+  function sheetsFor(r: TimesheetRules): PersonSheet[] {
+    const byPerson = new Map<string, { name: string; records: DayRecord[] }>()
+    for (const sh of shifts.value) {
+      const p = byPerson.get(sh.directory_id) ?? { name: sh.directory?.name ?? '(이름 없음)', records: [] }
+      p.records.push(toRecord(sh))
+      byPerson.set(sh.directory_id, p)
+    }
+    return [...byPerson.entries()]
+      .map(([id, p]) => {
+        const o = overrides.value[id] ?? {}
+        return buildPersonSheet(
+          {
+            directoryId: id,
+            name: p.name,
+            records: p.records,
+            weekdays: o.weekdays,
+            offDates: o.offDates,
+            plannedTimes: o.plannedTimes,
+            educationMinutes: o.educationMinutes,
+            holidayPay: o.holidayPay,
+            nightPay: o.nightPay,
+            deductions: { health: o.health, employment: o.employment, other: o.other },
+          },
+          month.value,
+          r,
+        )
+      })
+      .sort((a, b) => (a.team ?? '').localeCompare(b.team ?? '') || a.name.localeCompare(b.name, 'ko'))
+  }
+  const sheets = computed<PersonSheet[]>(() => sheetsFor(rules.value))
+  /** 시간 맞춤을 바꾸면 지급 예정액이 얼마나 달라지는지(다른 쪽으로 계산해 본 값과의 차이) */
+  const roundingDiff = computed(() => {
+    const other = sheetsFor({ ...rules.value, rounding: rules.value.rounding === 'favor30' ? 'none' : 'favor30' })
+    const gross = (list: PersonSheet[]) => list.reduce((acc, p) => acc + p.pay.gross, 0)
+    return gross(sheets.value) - gross(other)
+  })
+  const signedWon = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${won(Math.abs(n))}원`
+  const rounding = computed({
+    get: () => rules.value.rounding ?? 'none',
+    set: (v: 'none' | 'favor30') => (rules.value.rounding = v),
+  })
+  const plannedAfter = computed(() => recordsUntil(rules.value))
+  const totals = computed(() => ({
+    people: sheets.value.length,
+    issues: sheets.value.reduce((s, p) => s + p.issueCount, 0),
+    workedDays: sheets.value.reduce((s, p) => s + p.workedDays, 0),
+    plannedDays: sheets.value.reduce((s, p) => s + p.plannedDays, 0),
+    minutes: sheets.value.reduce((s, p) => s + p.minutes + p.plannedMinutes, 0),
+    gross: sheets.value.reduce((s, p) => s + p.pay.gross, 0),
+    net: sheets.value.reduce((s, p) => s + p.pay.net, 0),
+  }))
+  // ── 확인 완료(사람별) — Deputy 승인·Homebase 잠금 참고. 이 브라우저에만 남긴다 ─────────
+  const isConfirmed = (p: PersonSheet) => !!overrides.value[p.directoryId]?.confirmed
+  const confirmedCount = computed(() => sheets.value.filter(isConfirmed).length)
+  function toggleConfirmed(p: PersonSheet) {
+    ov(p.directoryId).confirmed = !isConfirmed(p)
+  }
+  /** 확인할 기록이 없는 사람을 한꺼번에 확인 완료(Deputy 「경고 없는 것만 모두 승인」) */
+  function confirmAllClean() {
+    const clean = sheets.value.filter((p) => !p.issueCount && !isConfirmed(p))
+    for (const p of clean) ov(p.directoryId).confirmed = true
+    const waiting = sheets.value.filter((p) => p.issueCount).length
+    toast.add({
+      title: clean.length ? `${clean.length}명 검토 끝` : '새로 검토 끝낼 사람 없음',
+      description: waiting ? `정리할 기록이 남은 ${waiting}명 제외` : undefined,
+      color: clean.length ? 'success' : 'neutral',
+    })
+  }
+  const confirmedIds = computed(() => new Set(sheets.value.filter(isConfirmed).map((p) => p.directoryId)))
+
+  const days = computed(() => datesOfMonth(month.value))
+  const won = (n: number) => n.toLocaleString('ko-KR')
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAY_KO[weekdayOf(d)]})`
+
+  /** 계산 기준 요약(이름 : 값). 기간별로 바뀐 근무시간은 지금 적용 중인 값만 보이고 바뀐 날을 작게 적는다 */
+  const rulesItems = computed(() => {
+    const r = rules.value
+    const asOf = plannedAfter.value
+    const winText = (team: 'am' | 'pm') => {
+      const ws = r.windows.filter((x) => x.team === team)
+      const cur = ws.find((x) => x.from <= asOf && (!x.to || asOf <= x.to)) ?? ws.at(-1)
+      const changed = ws.length > 1 && cur ? `${Number(cur.from.slice(5, 7))}/${Number(cur.from.slice(8))}부터` : ''
+      return { value: cur ? `${cur.start}–${cur.end}` : '—', note: changed }
+    }
+    const b = r.breaks.find((x) => x.breakMinutes > 0)
+    return [
+      { label: '오전반', ...winText('am') },
+      { label: '오후반', ...winText('pm') },
+      { label: '휴게', value: b ? `${b.breakMinutes}분` : '없음', note: b ? `${b.minWorkMinutes / 60}시간 이상 근무 시` : '' },
+      { label: '시급', value: `${won(r.hourlyWage)}원`, note: '' },
+      { label: '시간 단위', value: rounding.value === 'favor30' ? '30분' : '1분', note: '' },
+    ]
+  })
+
+  // ── 탭 ─────────────────────────────────────────────────
+  const tab = ref<'grid' | 'issues' | 'output'>('grid')
+
+  // ── 확인 필요 ───────────────────────────────────────────
+  type IssueKind = 'no_record' | 'missing' | 'odd'
+  const ISSUE_KIND: Record<IssueKind, { label: string; match: (i: Issue[]) => boolean }> = {
+    no_record: { label: '기록 없음', match: (i) => i.includes('no_record') },
+    missing: { label: '누락', match: (i) => i.includes('missing_checkin') || i.includes('missing_checkout') },
+    odd: { label: '시각 확인', match: (i) => i.includes('odd_time') || i.includes('beyond_schedule') },
+  }
+  const issueFilter = ref<IssueKind | ''>('')
+  const issueRows = computed(() =>
+    sheets.value.flatMap((p) => p.lines.filter((l) => l.issues.some((i) => i !== 'edited')).map((l) => ({ person: p, line: l }))),
+  )
+  const issueCounts = computed<Record<string, number>>(() =>
+    Object.fromEntries((Object.keys(ISSUE_KIND) as IssueKind[]).map((k) => [k, issueRows.value.filter((r) => ISSUE_KIND[k].match(r.line.issues)).length])),
+  )
+  const shownIssues = computed(() =>
+    issueFilter.value ? issueRows.value.filter((r) => ISSUE_KIND[issueFilter.value as IssueKind].match(r.line.issues)) : issueRows.value,
+  )
+
+  /** 담당 선생님께 물어볼 목록(카톡에 붙여 넣기) — 결근인지 미입력인지는 현장 담당만 안다(Homebase 누락 알림 참고) */
+  async function copyAskList() {
+    const ask = issueRows.value.filter((r) => r.line.shiftId)
+    if (!ask.length) return void toast.add({ title: '물어볼 기록이 없습니다.', color: 'neutral' })
+    const question = (l: DayLine) =>
+      l.issues.includes('no_record')
+        ? '기록 없음 — 출근하셨나요, 쉬신 날인가요?'
+        : l.issues.includes('missing_checkout')
+          ? `출근 ${l.rawIn}만 있음 — 퇴근 몇 시에 하셨나요?`
+          : l.issues.includes('missing_checkin')
+            ? `퇴근 ${l.rawOut}만 있음 — 출근 몇 시에 하셨나요?`
+            : `기록 ${l.rawIn ?? '—'}~${l.rawOut ?? '—'} — 시각이 맞나요?`
+    const byDate = new Map<string, string[]>()
+    for (const r of [...ask].sort((a, b) => a.line.date.localeCompare(b.line.date)))
+      byDate.set(r.line.date, [...(byDate.get(r.line.date) ?? []), `· ${r.person.name}: ${question(r.line)}`])
+    const text = [
+      `[${worksite.value?.name ?? ''} ${Number(month.value.slice(5))}월 출근부 확인 부탁드려요]`,
+      ...[...byDate.entries()].flatMap(([d, lines]) => [`${md(d)}`, ...lines]),
+    ].join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.add({ title: `${ask.length}건 복사함`, color: 'success' })
+    } catch {
+      askText.value = text
+    }
+  }
+  /** 클립보드가 막힌 브라우저면 창에 보여 주고 직접 복사하게 한다 */
+  const askText = ref('')
+
+  // ── 바로 고치기 ─────────────────────────────────────────
+  // 기존 「출퇴근 기록 → 기록 수정」과 같은 저장(patchAttendance, method manual) — 수정 이력이 서버에 남는다.
+  // 창을 연 뒤 다른 곳에서 고쳤으면 서버가 409 로 막는다(expectedUpdatedAt). 오늘 이후 날은 고치지 않는다(예정).
+  const shiftById = computed(() => new Map(shifts.value.map((s) => [s.id, s])))
+  const editing = ref<{ person: PersonSheet; line: DayLine } | null>(null)
+  const editForm = ref<EditForm>({ status: 'present', start: '', end: '', memo: '' })
+  const editSaving = ref(false)
+  const editError = ref('')
+  const editWindow = computed(() =>
+    editing.value?.line.team ? windowFor(rules.value, editing.value.line.team, editing.value.line.date) : null,
+  )
+  const issueQueue = computed(() => issueRows.value.filter((r) => r.line.shiftId && r.line.date <= todayStr()))
+  const queuePos = computed(() => {
+    if (!editing.value || !issueQueue.value.length) return null
+    const i = issueQueue.value.findIndex((r) => r.line.shiftId === editing.value!.line.shiftId)
+    return i < 0 ? null : { index: i, total: issueQueue.value.length }
+  })
+  function openEditor(person: PersonSheet, line: DayLine) {
+    if (line.kind === 'planned') return openPlanned(person, line)
+    if (!line.shiftId || line.date > todayStr()) return
+    const st = shiftById.value.get(line.shiftId)?.attendance?.status
+    editing.value = { person, line }
+    editForm.value = {
+      status: st === 'absent' || st === 'excused' || st === 'late' ? st : 'present',
+      start: line.rawIn ?? '',
+      end: line.rawOut ?? '',
+      memo: '',
+    }
+    editError.value = ''
+  }
+  function stepIssue(dir: 1 | -1) {
+    const q = issueQueue.value
+    if (!q.length) return
+    const i = queuePos.value?.index ?? -1
+    const next = q[(i + dir + q.length) % q.length]
+    if (!next) return
+    openEditor(next.person, next.line)
+  }
+  /** 「그날 근무 아님」 — DB 에 쓰지 않고 그 날짜만 출근부에서 뺀다. 되돌리기 가능 */
+  function markOffDay() {
+    const cur = editing.value
+    if (!cur) return
+    const o = ov(cur.person.directoryId)
+    o.offDates = [...new Set([...(o.offDates ?? []), cur.line.date])].sort()
+    const date = cur.line.date
+    const id = cur.person.directoryId
+    toast.add({
+      title: `${cur.person.name} ${md(date)} 쉬는 날로 뺌`,
+      color: 'neutral',
+      actions: [{ label: '되돌리기', onClick: () => { const x = ov(id); x.offDates = (x.offDates ?? []).filter((d) => d !== date) } }],
+    })
+    const next = issueQueue.value.find((r) => r.line.shiftId !== cur.line.shiftId)
+    if (next) openEditor(next.person, next.line)
+    else editing.value = null
+  }
+  function restoreOffDay(p: PersonSheet, date: string) {
+    const o = ov(p.directoryId)
+    o.offDates = (o.offDates ?? []).filter((d) => d !== date)
+  }
+
+  const isoAt = (date: string, hhmm: string) => (hhmm ? new Date(`${date}T${hhmm}:00+09:00`).toISOString() : null)
+  async function saveEdit(goNext: boolean) {
+    const cur = editing.value
+    if (!cur?.line.shiftId) return
+    const f = editForm.value
+    const working = f.status === 'present' || f.status === 'late'
+    if (working && !f.start) return void (editError.value = '출근 시각을 넣어 주세요.')
+    if (working && f.end && f.end <= f.start) return void (editError.value = '퇴근 시각은 출근 시각보다 늦어야 합니다.')
+    const shift = shiftById.value.get(cur.line.shiftId)
+    /** 되돌리기용 — 저장 전 기록. 원래 기록이 없었으면 되돌릴 수 없다(지난 날 기록은 지울 수 없음) */
+    const before = shift?.attendance
+      ? { status: shift.attendance.status, startedAt: shift.attendance.started_at, endedAt: shift.attendance.ended_at, memo: shift.attendance.memo }
+      : null
+    editSaving.value = true
+    editError.value = ''
+    try {
+      await api.patchAttendance(cur.line.shiftId, {
+        status: f.status,
+        startedAt: working ? isoAt(cur.line.date, f.start) : null,
+        endedAt: working ? isoAt(cur.line.date, f.end) : null,
+        method: 'manual',
+        memo: f.memo.trim() || null,
+        expectedUpdatedAt: shift ? attendanceVersion(shift) : undefined,
+      })
+      const shiftId = cur.line.shiftId
+      const label = `${cur.person.name} ${md(cur.line.date)}`
+      toast.add({
+        title: `${label} 저장함`,
+        color: 'success',
+        actions: before ? [{ label: '되돌리기', onClick: () => undoSave(shiftId, label, before) }] : undefined,
+      })
+      await load({ keepSettings: true })
+      const next = goNext ? issueQueue.value.find((r) => r.line.shiftId !== cur.line.shiftId) : null
+      if (next) openEditor(next.person, next.line)
+      else editing.value = null
+    } catch (e: any) {
+      if (isAttendanceConflict(e)) {
+        editError.value = '다른 곳에서 먼저 고친 기록입니다. 새로 불러왔으니 다시 확인해 주세요.'
+        await load({ keepSettings: true })
+      } else {
+        editError.value = dboErrorMessage(e)
+      }
+    } finally {
+      editSaving.value = false
+    }
+  }
+
+  async function undoSave(
+    shiftId: string,
+    label: string,
+    before: { status: string; startedAt: string | null; endedAt: string | null; memo: string | null },
+  ) {
+    try {
+      const now = shiftById.value.get(shiftId)
+      await api.patchAttendance(shiftId, {
+        status: before.status,
+        // DB 에서 읽은 시각(+00:00)을 서버가 받는 형식(…Z)으로 바꿔 보낸다 — 그대로 보내면 400 bad_request(12/20 시험에서 확인)
+        startedAt: before.startedAt ? new Date(before.startedAt).toISOString() : null,
+        endedAt: before.endedAt ? new Date(before.endedAt).toISOString() : null,
+        method: 'manual',
+        memo: before.memo ? `${before.memo} (되돌림)` : '되돌림',
+        expectedUpdatedAt: now ? attendanceVersion(now) : undefined,
+      })
+      toast.add({ title: `${label} 되돌림`, color: 'neutral' })
+      await load({ keepSettings: true })
+    } catch (e: any) {
+      toast.add({
+        title: '되돌리지 못했습니다',
+        description: isAttendanceConflict(e) ? '다른 곳에서 먼저 고친 기록입니다.' : dboErrorMessage(e),
+        color: 'error',
+      })
+    }
+  }
+
+  // ── D. 한 사람 한 달 보기(서랍) — 수정 이력은 읽기만(기존 출퇴근 기록 화면과 같은 조회) ─────────────
+  const { listChangesByShifts } = useAttendanceChanges()
+  const panelId = ref('')
+  const panelPerson = computed(() => sheets.value.find((p) => p.directoryId === panelId.value) ?? null)
+  const panelChanges = ref<Map<string, AttendanceChange[]> | null>(null)
+  const panelChangesError = ref('')
+  async function loadPanelChanges() {
+    const p = panelPerson.value
+    if (!p) return
+    const ids = p.lines.map((l) => l.shiftId).filter((x): x is string => !!x)
+    panelChangesError.value = ''
+    try {
+      const list = await listChangesByShifts(ids)
+      const map = new Map<string, AttendanceChange[]>()
+      for (const c of list) map.set(c.shift_id, [...(map.get(c.shift_id) ?? []), c])
+      panelChanges.value = map
+    } catch (e: any) {
+      panelChangesError.value = dboErrorMessage(e)
+    }
+  }
+  function openPanel(p: PersonSheet) {
+    panelId.value = p.directoryId
+    panelChanges.value = null
+    loadPanelChanges()
+  }
+  // 고친 뒤 다시 불러오면 이력도 새로 읽는다
+  watch(shifts, () => panelId.value && loadPanelChanges())
+  function panelEdit(line: DayLine) {
+    if (panelPerson.value) openEditor(panelPerson.value, line)
+  }
+
+  // ── A. 근무 요일 한 번에 정하기(기본 근무 패턴 — Oracle·Infor 참고) ───────────────
+  const weekdaysOpen = ref(false)
+  const weekdayDraft = ref<Record<string, number[]>>({})
+  function openWeekdays() {
+    weekdayDraft.value = Object.fromEntries(sheets.value.map((p) => [p.directoryId, [...p.weekdays]]))
+    weekdaysOpen.value = true
+  }
+  function toggleDraft(id: string, w: number) {
+    const cur = new Set(weekdayDraft.value[id] ?? [])
+    cur.has(w) ? cur.delete(w) : cur.add(w)
+    weekdayDraft.value[id] = [...cur].sort()
+  }
+  function setRowDraft(id: string, ws: number[]) {
+    weekdayDraft.value[id] = ws
+  }
+  function saveWeekdays() {
+    for (const [id, ws] of Object.entries(weekdayDraft.value)) ov(id).weekdays = ws
+    weekdaysOpen.value = false
+    toast.add({ title: '근무 요일 저장함', color: 'success' })
+  }
+  function resetWeekdaysToGuess() {
+    for (const id of Object.keys(weekdayDraft.value)) delete ov(id).weekdays
+    weekdaysOpen.value = false
+    toast.add({ title: '근무 요일을 출근 기록 추정값으로 되돌림', color: 'neutral' })
+  }
+
+  // ── E. 예정 칸 고치기(DB 에 쓰지 않음) ─────────────────────────────
+  const plannedEditing = ref<{ person: PersonSheet; line: DayLine; start: string; end: string } | null>(null)
+  function openPlanned(person: PersonSheet, line: DayLine) {
+    plannedEditing.value = { person, line, start: line.inTime ?? '', end: line.outTime ?? '' }
+  }
+  function savePlannedTime() {
+    const e = plannedEditing.value
+    if (!e) return
+    if (!e.start || !e.end || e.end <= e.start) return void toast.add({ title: '퇴근 시각은 출근 시각보다 늦어야 합니다.', color: 'warning' })
+    const o = ov(e.person.directoryId)
+    o.plannedTimes = { ...(o.plannedTimes ?? {}), [e.line.date]: { start: e.start, end: e.end } }
+    plannedEditing.value = null
+  }
+  function resetPlannedTime() {
+    const e = plannedEditing.value
+    if (!e) return
+    const o = ov(e.person.directoryId)
+    if (o.plannedTimes) delete o.plannedTimes[e.line.date]
+    plannedEditing.value = null
+  }
+  function plannedOff() {
+    const e = plannedEditing.value
+    if (!e) return
+    const o = ov(e.person.directoryId)
+    o.offDates = [...new Set([...(o.offDates ?? []), e.line.date])].sort()
+    toast.add({
+      title: `${e.person.name} ${md(e.line.date)} 근무 예정에서 뺌`,
+      color: 'neutral',
+      actions: [{ label: '되돌리기', onClick: () => restoreOffDay(e.person, e.line.date) }],
+    })
+    plannedEditing.value = null
+  }
+
+  // ── B. 확인 필요 여러 건 한꺼번에(Clockify·Deputy 일괄 승인 참고) ─────────────
+  const rowKey = (r: { person: PersonSheet; line: DayLine }) => `${r.person.directoryId}|${r.line.date}`
+  const selected = ref<Set<string>>(new Set())
+  const selectableRows = computed(() => shownIssues.value.filter((r) => r.line.shiftId && r.line.date <= todayStr()))
+  const selectedRows = computed(() => issueRows.value.filter((r) => selected.value.has(rowKey(r))))
+  const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((r) => selected.value.has(rowKey(r))))
+  function toggleRow(r: { person: PersonSheet; line: DayLine }) {
+    const next = new Set(selected.value)
+    next.has(rowKey(r)) ? next.delete(rowKey(r)) : next.add(rowKey(r))
+    selected.value = next
+  }
+  function toggleAll() {
+    selected.value = allSelected.value ? new Set() : new Set(selectableRows.value.map(rowKey))
+  }
+  watch([issueFilter, worksiteId, month], () => (selected.value = new Set()))
+
+  function bulkOffDay() {
+    const rows = selectedRows.value.filter((r) => r.line.issues.includes('no_record'))
+    for (const r of rows) {
+      const o = ov(r.person.directoryId)
+      o.offDates = [...new Set([...(o.offDates ?? []), r.line.date])].sort()
+    }
+    const skipped = selectedRows.value.length - rows.length
+    selected.value = new Set()
+    toast.add({ title: `${rows.length}건 쉬는 날로 뺌`, description: skipped ? `기록이 있는 ${skipped}건은 제외` : undefined, color: 'neutral' })
+  }
+
+  /** DB 에 쓰는 일괄 처리 — 한 건씩 차례로 저장(기존 출결 일괄 수정과 같은 방식), 그사이 바뀐 기록은 덮지 않는다 */
+  const bulkConfirm = ref<{ action: 'present' | 'absent'; rows: { person: PersonSheet; line: DayLine }[] } | null>(null)
+  const bulkRunning = ref(false)
+  const bulkDone = ref(0)
+  function askBulk(action: 'present' | 'absent') {
+    bulkConfirm.value = { action, rows: selectedRows.value }
+    bulkDone.value = 0
+  }
+  async function runBulk() {
+    const job = bulkConfirm.value
+    if (!job) return
+    bulkRunning.value = true
+    const failed: string[] = []
+    for (const r of job.rows) {
+      const shift = r.line.shiftId ? shiftById.value.get(r.line.shiftId) : null
+      const w = r.line.team ? windowFor(rules.value, r.line.team, r.line.date) : null
+      try {
+        if (!r.line.shiftId) throw new Error('기록 없음')
+        await api.patchAttendance(r.line.shiftId, {
+          status: job.action,
+          startedAt: job.action === 'present' && w ? isoAt(r.line.date, w.start) : null,
+          endedAt: job.action === 'present' && w ? isoAt(r.line.date, w.end) : null,
+          method: 'manual',
+          memo: null,
+          expectedUpdatedAt: shift ? attendanceVersion(shift) : undefined,
+        })
+      } catch (e: any) {
+        failed.push(`${r.person.name} ${md(r.line.date)}: ${isAttendanceConflict(e) ? '다른 곳에서 먼저 고침' : dboErrorMessage(e)}`)
+      }
+      bulkDone.value++
+    }
+    bulkRunning.value = false
+    bulkConfirm.value = null
+    selected.value = new Set()
+    toast.add({
+      title: `${job.rows.length - failed.length}건 ${job.action === 'present' ? '출근' : '결석'} 처리함`,
+      description: failed.length ? `실패 ${failed.length}건 — ${failed.slice(0, 3).join(' / ')}` : undefined,
+      color: failed.length ? 'warning' : 'success',
+    })
+    await load({ keepSettings: true })
+  }
+
+  // ── G. 설정 내보내기·가져오기(이 브라우저에만 있는 값을 다른 PC 로 옮길 때) ─────────────
+  function exportSettings() {
+    const data = { kind: 'dolbomdari-timesheet', worksiteId: worksiteId.value, month: month.value, saved: JSON.parse(localStorage.getItem(storageKey.value) ?? '{}') }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `출근부설정_${worksite.value?.name ?? ''}_${month.value}.json`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  const importInput = ref<HTMLInputElement | null>(null)
+  async function importSettings(e: Event) {
+    const file = (e.target as HTMLInputElement).files?.[0]
+    if (!file) return
+    try {
+      const data = JSON.parse(await file.text())
+      if (data?.kind !== 'dolbomdari-timesheet' || !data.saved) throw new Error('형식이 다른 파일입니다.')
+      if (data.worksiteId !== worksiteId.value || data.month !== month.value)
+        throw new Error('지금 고른 근무지·달과 다른 파일입니다.')
+      localStorage.setItem(storageKey.value, JSON.stringify(data.saved))
+      restore()
+      toast.add({ title: '설정 가져옴', color: 'success' })
+    } catch (err: any) {
+      toast.add({ title: '가져오지 못했습니다', description: err?.message, color: 'error' })
+    } finally {
+      ;(e.target as HTMLInputElement).value = ''
+    }
+  }
+
+  // ── 계산 기준 창 ────────────────────────────────────────
+  const rulesOpen = ref(false)
+  const holidaysText = ref('')
+  function openRules() {
+    holidaysText.value = rules.value.holidays.join(', ')
+    rulesOpen.value = true
+  }
+  function closeRules() {
+    rules.value.holidays = holidaysText.value.split(/[,\s]+/).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s))
+    rulesOpen.value = false
+  }
+
+  // ── 출력 ───────────────────────────────────────────────
+  const docKind = ref<'timesheet' | 'payslip'>('timesheet')
+  const focusId = ref('')
+  const focused = computed(() => sheets.value.find((p) => p.directoryId === focusId.value) ?? sheets.value[0] ?? null)
+  const births = computed(() => Object.fromEntries(Object.entries(overrides.value).map(([id, o]) => [id, o.birth])))
+  const printTargets = ref<PersonSheet[]>([])
+  const printKind = ref<'timesheet' | 'payslip'>('timesheet')
+  /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
+  const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
+  const precheckNotes = computed(() => {
+    const targets = precheck.value?.only ? [precheck.value.only] : sheets.value
+    const issues = targets.reduce((a, p) => a + p.issueCount, 0)
+    const planned = targets.reduce((a, p) => a + p.plannedDays, 0)
+    const notes: string[] = []
+    if (issues) notes.push(`정리 안 된 기록 ${issues}건은 출근부에 「확인 필요」로 찍힙니다.`)
+    if (planned) notes.push(`${md(plannedAfter.value)} 다음 날부터는 근무 예정으로 들어갑니다. 서명은 근무한 날 받습니다.`)
+    return notes
+  })
+  function doPrint(kind: 'timesheet' | 'payslip', only?: PersonSheet) {
+    precheck.value = { kind, only }
+  }
+  async function confirmPrint() {
+    const p = precheck.value
+    if (!p) return
+    precheck.value = null
+    printKind.value = p.kind
+    printTargets.value = p.only ? [p.only] : sheets.value
+    await nextTick()
+    window.print()
+  }
+  function toggleWeekday(p: PersonSheet, w: number) {
+    const cur = new Set(ov(p.directoryId).weekdays ?? p.weekdays)
+    cur.has(w) ? cur.delete(w) : cur.add(w)
+    ov(p.directoryId).weekdays = [...cur].sort()
+  }
+  function setNum(id: string, key: keyof Override, v: string) {
+    const n = Number(String(v).replace(/[^\d]/g, ''))
+    ;(ov(id) as any)[key] = Number.isFinite(n) ? n : 0
+  }
+  const MONEY_FIELDS = [
+    { key: 'educationMinutes', label: '교육·간담회', unit: '분' },
+    { key: 'holidayPay', label: '노동절 수당', unit: '원' },
+    { key: 'nightPay', label: '야간수당', unit: '원' },
+    { key: 'health', label: '건강보험', unit: '원' },
+    { key: 'employment', label: '고용보험', unit: '원' },
+    { key: 'other', label: '기타공제', unit: '원' },
+  ] as const
+
+  /** 출근부 한글 파일(.hwpx) — 기관 원본 서식에 칸만 채워 내려받는다 */
+  const hwpxBusy = ref(false)
+  function saveBytes(bytes: Uint8Array, type: string, name: string) {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  async function exportHwpx(only?: PersonSheet) {
+    hwpxBusy.value = true
+    try {
+      const targets = only ? [only] : sheets.value
+      const bytes = await buildTimesheetHwpx({
+        sheets: targets,
+        month: month.value,
+        orgName: orgName.value,
+        workContent: workContent.value,
+        plannedAfter: plannedAfter.value,
+      })
+      saveBytes(bytes, 'application/hwp+zip', `${Number(month.value.slice(5))}월 출근부_${orgName.value}${only ? `_${only.name}` : ''}.hwpx`)
+    } catch (e) {
+      toast.add({ title: '한글 파일을 만들지 못했습니다', description: e instanceof Error ? e.message : String(e), color: 'error' })
+    } finally {
+      hwpxBusy.value = false
+    }
+  }
+
+  /** 임금명세서 엑셀 — 기관 「급여명세서」 시트 모양으로 1인 1장 */
+  const payslipBusy = ref(false)
+  async function exportPayslipXlsx(only?: PersonSheet) {
+    payslipBusy.value = true
+    try {
+      const targets = only ? [only] : sheets.value
+      const bytes = await buildPayslipXlsx({
+        sheets: targets,
+        month: month.value,
+        orgName: orgName.value,
+        hourlyWage: rules.value.hourlyWage,
+        payDate: payDate.value,
+        births: births.value,
+      })
+      saveBytes(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${Number(month.value.slice(5))}월 임금명세서_${orgName.value}${only ? `_${only.name}` : ''}.xlsx`)
+    } catch (e) {
+      toast.add({ title: '명세서 엑셀을 만들지 못했습니다', description: e instanceof Error ? e.message : String(e), color: 'error' })
+    } finally {
+      payslipBusy.value = false
+    }
+  }
+
+  function exportLedger() {
+    const rows = sheets.value.map((p, i) => ({
+      no: i + 1,
+      name: p.name,
+      team: p.team === 'am' ? '오전반' : '오후반',
+      days: p.workedDays + p.plannedDays,
+      plannedDays: p.plannedDays,
+      hours: hoursNum(p.minutes + p.plannedMinutes),
+      base: p.pay.base,
+      eduHours: hoursNum(p.educationMinutes),
+      edu: p.pay.education,
+      holiday: p.pay.holiday,
+      night: p.pay.night,
+      gross: p.pay.gross,
+      subsidy: Math.min(p.pay.gross, 250000),
+      income: Math.max(0, p.pay.gross - 250000),
+      health: p.pay.health,
+      employment: p.pay.employment,
+      other: p.pay.other,
+      net: p.pay.net,
+      payDate: payDate.value,
+      issues: p.issueCount,
+    }))
+    const cols: ExcelColumn[] = [
+      { key: 'no', label: '연번' },
+      { key: 'name', label: '성명' },
+      { key: 'team', label: '조' },
+      { key: 'days', label: '근무일수(예정 포함)' },
+      { key: 'plannedDays', label: '그중 예정일수' },
+      { key: 'hours', label: '근무시간(가)' },
+      { key: 'base', label: '근무수당(가)' },
+      { key: 'eduHours', label: '교육시간' },
+      { key: 'edu', label: '교육수당' },
+      { key: 'holiday', label: '노동절 수당' },
+      { key: 'night', label: '야간수당' },
+      { key: 'gross', label: '지급합계' },
+      { key: 'subsidy', label: '보조금(상한 250,000)' },
+      { key: 'income', label: '수익금' },
+      { key: 'health', label: '건강보험' },
+      { key: 'employment', label: '고용보험' },
+      { key: 'other', label: '기타공제' },
+      { key: 'net', label: '실수령액' },
+      { key: 'payDate', label: '지급일' },
+      { key: 'issues', label: '확인 필요 건수' },
+    ]
+    downloadExcel(`임금지급대장_${worksite.value?.name ?? ''}_${month.value}`, rows, cols)
+  }
+
+  return {
+    api,
+    toast,
+    todayStr,
+    worksites,
+    programs,
+    worksiteId,
+    month,
+    cutoffDate,
+    payDate,
+    orgNameOverride,
+    rules,
+    workContent,
+    worksite,
+    orgName,
+    monthLabel,
+    shiftMonth,
+    overrides,
+    storageKey,
+    restore,
+    persist,
+    ov,
+    shifts,
+    loading,
+    error,
+    loadedAt,
+    LAST_WORKSITE_KEY,
+    loadMeta,
+    load,
+    toRecord,
+    sheetsFor,
+    sheets,
+    roundingDiff,
+    signedWon,
+    rounding,
+    plannedAfter,
+    totals,
+    isConfirmed,
+    confirmedCount,
+    toggleConfirmed,
+    confirmAllClean,
+    confirmedIds,
+    days,
+    won,
+    md,
+    rulesItems,
+    tab,
+    ISSUE_KIND,
+    issueFilter,
+    issueRows,
+    issueCounts,
+    shownIssues,
+    copyAskList,
+    askText,
+    shiftById,
+    editing,
+    editForm,
+    editSaving,
+    editError,
+    editWindow,
+    issueQueue,
+    queuePos,
+    openEditor,
+    stepIssue,
+    markOffDay,
+    restoreOffDay,
+    isoAt,
+    saveEdit,
+    undoSave,
+    panelId,
+    panelPerson,
+    panelChanges,
+    panelChangesError,
+    loadPanelChanges,
+    openPanel,
+    panelEdit,
+    weekdaysOpen,
+    weekdayDraft,
+    openWeekdays,
+    toggleDraft,
+    setRowDraft,
+    saveWeekdays,
+    resetWeekdaysToGuess,
+    plannedEditing,
+    openPlanned,
+    savePlannedTime,
+    resetPlannedTime,
+    plannedOff,
+    rowKey,
+    selected,
+    selectableRows,
+    selectedRows,
+    allSelected,
+    toggleRow,
+    toggleAll,
+    bulkOffDay,
+    bulkConfirm,
+    bulkRunning,
+    bulkDone,
+    askBulk,
+    runBulk,
+    exportSettings,
+    importInput,
+    importSettings,
+    rulesOpen,
+    holidaysText,
+    openRules,
+    closeRules,
+    docKind,
+    focusId,
+    focused,
+    births,
+    printTargets,
+    printKind,
+    precheck,
+    precheckNotes,
+    doPrint,
+    confirmPrint,
+    toggleWeekday,
+    setNum,
+    MONEY_FIELDS,
+    hwpxBusy,
+    saveBytes,
+    exportHwpx,
+    payslipBusy,
+    exportPayslipXlsx,
+    exportLedger,
+  }
+}

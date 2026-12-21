@@ -1,0 +1,405 @@
+// 출근부·임금명세서 MVP(2026-12-20) — 출결 기록을 기관 양식에 채울 「인정 시간」과 금액으로 바꾸는 순수 계산.
+// 설계: 서대문시니어클럽/출근부·명세서_MVP_설계_v0.1.md
+//  - 인정 시간 = 예정 근무시간 안으로 자르기. 일찍 온 출근·늦게 찍은 퇴근은 예정 시각으로, 지각·조퇴는 실제 시각 그대로.
+//    실제 일한 시간을 올림·내림으로 깎지 않는다(임금 전액 지급 원칙, 운영안내 「지각·조퇴 시 근무시간 명시」).
+//  - 휴게는 「N분 이상 근무 시 M분」 규칙으로 뺀다(계약서: 4시간 이상 → 30분).
+//  - 마감일 이후의 날은 사람별 근무 요일로 「예정」을 채운다(DB 에 쓰지 않는다).
+// 화면·서버를 부르지 않는다 — 테스트(test/timesheet.test.ts)가 이 파일만 불러 검증한다.
+// utils/ 가 아니라 features/ 에 둔다 — Nuxt 전역 자동 불러오기에 올라가지 않아 다른 화면의 같은 이름과 섞이지 않는다.
+
+/** 오전반·오후반 */
+export type Team = 'am' | 'pm'
+
+/** 날짜 범위별 근무시간. to 가 없으면 끝까지 */
+export interface ScheduleWindow {
+  team: Team
+  from: string
+  to?: string
+  start: string // 'HH:MM'
+  end: string
+}
+
+export interface BreakRule {
+  /** 이 분 이상 일했으면 */
+  minWorkMinutes: number
+  /** 이만큼 뺀다 */
+  breakMinutes: number
+}
+
+export interface TimesheetRules {
+  windows: ScheduleWindow[]
+  breaks: BreakRule[]
+  hourlyWage: number
+  /** 이 날까지는 실제 기록, 다음 날부터는 예정 */
+  cutoffDate: string
+  /** 오늘(서울). 마감일이 아직 안 왔으면 오늘 다음 날부터 예정 — 오지 않은 날을 「기록 없음」으로 잡지 않게 */
+  today?: string
+  /**
+   * 시간 맞춤. 'none' = 분 단위(실제 그대로). 'favor30' = 30분 단위, 출근은 내림·퇴근은 올림(예정 안에서). 시각만 보면 어르신께 유리하지만, 휴게 규칙과 겹치면
+   * (예: 10:24 퇴근 → 10:30 → 4시간 → 휴게 30분) 분 단위보다 적게 나올 수 있다(2026-12-20 청춘식당 실데이터에서 확인).
+   * 출근부(기관 서식 30분 단위)와 명세서가 같은 시간을 쓰도록 계산 규칙으로 둔다 — 보기만 바꾸면 두 문서가 어긋난다.
+   * 실제보다 적게 주는 방향(출근 올림·퇴근 내림)은 두지 않는다(임금 전액 지급 원칙)
+   */
+  rounding?: 'none' | 'favor30'
+  /** 주말 외 쉬는 날(공휴일) */
+  holidays: string[]
+}
+
+/** 출결 기록 한 건(화면이 서버 응답에서 옮겨 담는다) */
+export interface DayRecord {
+  shiftId: string
+  date: string
+  plannedStart: string
+  plannedEnd: string
+  /** ISO. 없으면 null */
+  startedAt: string | null
+  endedAt: string | null
+  /** 기록 상태(present/late/absent/excused …), 기록이 없으면 null */
+  status: string | null
+  method: string | null
+  memo: string | null
+  /** 담당자가 고친 기록 */
+  edited: boolean
+}
+
+export type Issue =
+  | 'no_record' // 출근 기록 없음(결근인지 미입력인지 확인)
+  | 'missing_checkout'
+  | 'missing_checkin'
+  | 'odd_time' // 예정과 2시간 넘게 떨어짐, 퇴근이 출근보다 빠름 등
+  | 'edited' // 담당자가 고친 기록
+  | 'beyond_schedule' // 예정보다 30분 넘게 더 일함(인정 안 함)
+
+export interface DayLine {
+  /** 출결 근무 id. 예정(마감 뒤) 줄은 null — 고칠 기록이 아직 없다 */
+  shiftId: string | null
+  date: string
+  kind: 'worked' | 'absent' | 'excused' | 'planned' | 'unknown'
+  team: Team | null
+  /** 원본 시각 'HH:MM' */
+  rawIn: string | null
+  rawOut: string | null
+  /** 인정 시각 'HH:MM' */
+  inTime: string | null
+  outTime: string | null
+  /** 휴게 빼기 전 / 뺀 뒤 */
+  spanMinutes: number
+  breakMinutes: number
+  minutes: number
+  late: boolean
+  leftEarly: boolean
+  /** 예정보다 늦게 온·일찍 간 분(표시용. 계산은 이미 실제 시각대로) */
+  lateBy: number
+  earlyBy: number
+  issues: Issue[]
+  memo: string | null
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+export const hm = (min: number) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`
+export const toMin = (t: string) => {
+  const [h = 0, m = 0] = t.slice(0, 5).split(':').map(Number)
+  return h * 60 + m
+}
+
+/** ISO → 서울 기준 그날 0시부터의 분 */
+export function seoulMinutes(iso: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(iso))
+      .map((x) => [x.type, x.value]),
+  )
+  return Number(p.hour) * 60 + Number(p.minute)
+}
+
+/** 예정 출근이 9시 전이면 오전반 */
+export const teamOf = (plannedStart: string): Team => (toMin(plannedStart) < 9 * 60 ? 'am' : 'pm')
+
+export function windowFor(rules: Pick<TimesheetRules, 'windows'>, team: Team, date: string): ScheduleWindow | null {
+  return rules.windows.find((w) => w.team === team && w.from <= date && (!w.to || date <= w.to)) ?? null
+}
+
+export function breakFor(rules: Pick<TimesheetRules, 'breaks'>, span: number): number {
+  let b = 0
+  for (const r of rules.breaks) if (span >= r.minWorkMinutes) b = Math.max(b, r.breakMinutes)
+  return Math.min(b, span)
+}
+
+/** 요일 0=일 … 6=토 */
+export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay()
+
+export const WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토']
+
+export function isOffDay(date: string, holidays: string[]): boolean {
+  const w = weekdayOf(date)
+  return w === 0 || w === 6 || holidays.includes(date)
+}
+
+/** 한 날의 기록을 인정 시간으로 */
+export function recognizeDay(rec: DayRecord, rules: TimesheetRules): DayLine {
+  const team = teamOf(rec.plannedStart)
+  const win = windowFor(rules, team, rec.date)
+  const winStart = win ? toMin(win.start) : toMin(rec.plannedStart)
+  const winEnd = win ? toMin(win.end) : toMin(rec.plannedEnd)
+  const base: DayLine = {
+    shiftId: rec.shiftId,
+    date: rec.date,
+    kind: 'unknown',
+    team,
+    rawIn: rec.startedAt ? hm(seoulMinutes(rec.startedAt)) : null,
+    rawOut: rec.endedAt ? hm(seoulMinutes(rec.endedAt)) : null,
+    inTime: null,
+    outTime: null,
+    spanMinutes: 0,
+    breakMinutes: 0,
+    minutes: 0,
+    late: false,
+    leftEarly: false,
+    lateBy: 0,
+    earlyBy: 0,
+    issues: rec.edited ? ['edited'] : [],
+    memo: rec.memo,
+  }
+  if (rec.status === 'absent') return { ...base, kind: 'absent' }
+  if (rec.status === 'excused') return { ...base, kind: 'excused' }
+  if (!rec.startedAt && !rec.endedAt) return { ...base, kind: 'unknown', issues: [...base.issues, 'no_record'] }
+  if (!rec.startedAt) return { ...base, kind: 'unknown', issues: [...base.issues, 'missing_checkin'] }
+  if (!rec.endedAt) return { ...base, kind: 'unknown', issues: [...base.issues, 'missing_checkout'] }
+
+  const aIn = seoulMinutes(rec.startedAt)
+  const aOut = seoulMinutes(rec.endedAt)
+  const issues = [...base.issues]
+  if (aOut <= aIn || Math.abs(aIn - winStart) > 120 || Math.abs(aOut - winEnd) > 120) issues.push('odd_time')
+  if (aOut > winEnd + 30) issues.push('beyond_schedule')
+  let s = Math.max(aIn, winStart)
+  let e = Math.min(aOut, winEnd)
+  if (rules.rounding === 'favor30') {
+    s = Math.max(winStart, Math.floor(s / 30) * 30)
+    e = Math.min(winEnd, Math.ceil(e / 30) * 30)
+  }
+  const span = Math.max(0, e - s)
+  const brk = breakFor(rules, span)
+  return {
+    ...base,
+    kind: 'worked',
+    inTime: hm(s),
+    outTime: hm(Math.max(s, e)),
+    spanMinutes: span,
+    breakMinutes: brk,
+    minutes: span - brk,
+    late: aIn > winStart,
+    leftEarly: aOut < winEnd,
+    lateBy: Math.max(0, aIn - winStart),
+    earlyBy: Math.max(0, winEnd - aOut),
+    issues,
+  }
+}
+
+/**
+ * 근무 요일 추정 — 실제로 일한 날의 요일 중 2번 이상 나온 것. 격일(월수금/화목)이 배정에 없어서(부록 A) 기록에서 찾는다.
+ * 담당자가 화면에서 고칠 수 있다
+ */
+export function inferWeekdays(lines: DayLine[]): number[] {
+  const count = new Map<number, number>()
+  for (const l of lines) if (l.kind === 'worked') count.set(weekdayOf(l.date), (count.get(weekdayOf(l.date)) ?? 0) + 1)
+  return [...count.entries()].filter(([, c]) => c >= 2).map(([w]) => w).sort()
+}
+
+export function datesOfMonth(month: string): string[] {
+  const [y = 0, m = 1] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return Array.from({ length: last }, (_, i) => `${month}-${pad(i + 1)}`)
+}
+
+/** 마감일 다음 날부터 달 끝까지, 근무 요일이고 쉬는 날이 아니면 예정 */
+/** 실제 기록을 쓰는 마지막 날 = min(마감일, 오늘) */
+export const recordsUntil = (rules: Pick<TimesheetRules, 'cutoffDate' | 'today'>) =>
+  rules.today && rules.today < rules.cutoffDate ? rules.today : rules.cutoffDate
+
+export function plannedDays(
+  month: string,
+  team: Team,
+  weekdays: number[],
+  rules: TimesheetRules,
+): DayLine[] {
+  return datesOfMonth(month)
+    .filter((d) => d > recordsUntil(rules) && weekdays.includes(weekdayOf(d)) && !isOffDay(d, rules.holidays))
+    .map((date) => {
+      const win = windowFor(rules, team, date)
+      const span = win ? toMin(win.end) - toMin(win.start) : 0
+      const brk = breakFor(rules, span)
+      return {
+        shiftId: null,
+        date,
+        kind: 'planned' as const,
+        team,
+        rawIn: null,
+        rawOut: null,
+        inTime: win?.start ?? null,
+        outTime: win?.end ?? null,
+        spanMinutes: span,
+        breakMinutes: brk,
+        minutes: span - brk,
+        late: false,
+        leftEarly: false,
+        lateBy: 0,
+        earlyBy: 0,
+        issues: [],
+        memo: null,
+      }
+    })
+}
+
+export interface PersonInput {
+  directoryId: string
+  name: string
+  records: DayRecord[]
+  /** 화면에서 고친 근무 요일(없으면 추정) */
+  weekdays?: number[]
+  /**
+   * 「그날 근무 아님」으로 뺀 날(Deputy 의 Discard). DB 에 결석을 쓰지 않는다 — 근무 요일 추정이 넉넉해 생긴
+   * 「기록 없음」이 원래 쉬는 날일 때 쓴다. 기록이 있는 날은 빼지 않는다(그건 출결을 고쳐야 한다)
+   */
+  offDates?: string[]
+  /** 예정 날의 시간을 따로 정한 것(예: 12/24 만 10:30–13:00). DB 에 쓰지 않는다 */
+  plannedTimes?: Record<string, { start: string; end: string }>
+  /** 교육·간담회 시간(분), 기타 지급·공제(원) */
+  educationMinutes?: number
+  holidayPay?: number
+  nightPay?: number
+  deductions?: { health?: number; employment?: number; other?: number }
+}
+
+export interface PersonSheet {
+  directoryId: string
+  name: string
+  team: Team | null
+  weekdays: number[]
+  lines: DayLine[]
+  workedDays: number
+  plannedDays: number
+  absentDays: number
+  minutes: number
+  plannedMinutes: number
+  educationMinutes: number
+  pay: {
+    base: number
+    education: number
+    holiday: number
+    night: number
+    gross: number
+    health: number
+    employment: number
+    other: number
+    deduction: number
+    net: number
+  }
+  issueCount: number
+}
+
+/** 원 미만 절사(정할 것 2-1, 기본값) */
+export const wonOf = (minutes: number, wage: number) => Math.floor((minutes * wage) / 60)
+
+export function buildPersonSheet(p: PersonInput, month: string, rules: TimesheetRules): PersonSheet {
+  const actual = p.records
+    .filter((r) => r.date.startsWith(month) && r.date <= recordsUntil(rules))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((r) => recognizeDay(r, rules))
+  const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : null
+  const weekdays = p.weekdays ?? inferWeekdays(actual)
+  const planned = (team ? plannedDays(month, team, weekdays, rules) : [])
+    .filter((l) => !(p.offDates ?? []).includes(l.date))
+    .map((l) => {
+      const t = p.plannedTimes?.[l.date]
+      if (!t) return l
+      const span = Math.max(0, toMin(t.end) - toMin(t.start))
+      const brk = breakFor(rules, span)
+      return { ...l, inTime: t.start, outTime: t.end, spanMinutes: span, breakMinutes: brk, minutes: span - brk }
+    })
+  // 배정이 매일 전원으로 잡혀 있어(부록 A) 근무 요일이 아닌 날의 「기록 없음」은 그 사람의 근무일이 아니다 → 뺀다.
+  // 근무 요일인데 기록이 없으면 결근인지 미입력인지 모르므로 남겨 「확인 필요」로 보인다
+  const off = new Set(p.offDates ?? [])
+  const kept = actual.filter(
+    (l) =>
+      !(l.kind === 'unknown' && l.issues.includes('no_record') && (!weekdays.includes(weekdayOf(l.date)) || off.has(l.date))),
+  )
+  const lines = [...kept, ...planned].sort((a, b) => a.date.localeCompare(b.date))
+  const worked = lines.filter((l) => l.kind === 'worked')
+  const minutes = worked.reduce((s, l) => s + l.minutes, 0)
+  const plannedMinutes = planned.reduce((s, l) => s + l.minutes, 0)
+  const educationMinutes = p.educationMinutes ?? 0
+  const base = wonOf(minutes + plannedMinutes, rules.hourlyWage)
+  const education = wonOf(educationMinutes, rules.hourlyWage)
+  const holiday = p.holidayPay ?? 0
+  const night = p.nightPay ?? 0
+  const gross = base + education + holiday + night
+  const health = p.deductions?.health ?? 0
+  const employment = p.deductions?.employment ?? 0
+  const other = p.deductions?.other ?? 0
+  const deduction = health + employment + other
+  return {
+    directoryId: p.directoryId,
+    name: p.name,
+    team,
+    weekdays,
+    lines,
+    workedDays: worked.length,
+    plannedDays: planned.length,
+    absentDays: lines.filter((l) => l.kind === 'absent').length,
+    minutes,
+    plannedMinutes,
+    educationMinutes,
+    pay: { base, education, holiday, night, gross, health, employment, other, deduction, net: gross - deduction },
+    issueCount: lines.filter((l) => l.issues.some((i) => i !== 'edited')).length,
+  }
+}
+
+/** '3시간 30분' */
+export function hoursText(min: number): string {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m ? `${h}시간 ${m}분` : `${h}시간`
+}
+
+/** '3.5' 처럼 소수 시간(명세서 산식용) */
+export const hoursNum = (min: number) => Math.round((min / 60) * 100) / 100
+
+export const ISSUE_LABELS: Record<Issue, string> = {
+  no_record: '기록 없음',
+  missing_checkout: '퇴근 누락',
+  missing_checkin: '출근 누락',
+  odd_time: '시간 확인',
+  edited: '수정됨',
+  beyond_schedule: '예정 초과',
+}
+
+/** 청춘식당 기본 규칙(부록 A 실제 기록 기준, 기관 확인 전) */
+export function defaultRules(month: string, cutoffDate: string): TimesheetRules {
+  return {
+    windows: [
+      { team: 'am', from: `${month}-01`, start: '06:30', end: '10:30' },
+      { team: 'pm', from: `${month}-01`, to: `${month}-06`, start: '10:00', end: '14:00' },
+      { team: 'pm', from: `${month}-07`, start: '10:30', end: '14:30' },
+    ],
+    breaks: [{ minWorkMinutes: 240, breakMinutes: 30 }],
+    hourlyWage: 10500,
+    cutoffDate,
+    holidays: ['2026-12-25'],
+  }
+}
+
+/** '3:30' — 표 칸처럼 좁은 곳에 쓰는 시:분 */
+export function hmText(min: number): string {
+  return `${Math.floor(min / 60)}:${pad(min % 60)}`
+}
+
+/** 근무 요일 표시 '월·수·금' */
+export const weekdaysText = (ws: number[]) => (ws.length ? ws.map((w) => WEEKDAY_KO[w]).join('·') : '요일 미정')
+
+/** 바로 고치기 창의 입력 */
+export interface EditForm {
+  status: 'present' | 'late' | 'absent' | 'excused'
+  start: string
+  end: string
+  memo: string
+}

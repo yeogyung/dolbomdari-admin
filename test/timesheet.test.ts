@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildPersonSheet,
+  defaultRules,
+  inferWeekdays,
+  recognizeDay,
+  weekdayOf,
+  wonOf,
+  type DayRecord,
+} from '../app/features/timesheet/calc'
+
+const rules = defaultRules('2026-12', '2026-12-23')
+const rec = (date: string, inT: string | null, outT: string | null, planned = '06:30', extra: Partial<DayRecord> = {}): DayRecord => ({
+  shiftId: date,
+  date,
+  plannedStart: planned,
+  plannedEnd: planned === '06:30' ? '10:30' : '14:00',
+  startedAt: inT ? `${date}T${inT}:00+09:00` : null,
+  endedAt: outT ? `${date}T${outT}:00+09:00` : null,
+  status: inT ? 'present' : null,
+  method: 'qr',
+  memo: null,
+  edited: false,
+  ...extra,
+})
+
+describe('인정 시간 — 예정 안으로 자르기', () => {
+  it('일찍 온 출근·늦게 찍은 퇴근은 예정 시각으로, 휴게 30분', () => {
+    const l = recognizeDay(rec('2026-12-18', '06:19', '10:38'), rules)
+    expect([l.inTime, l.outTime, l.spanMinutes, l.breakMinutes, l.minutes]).toEqual(['06:30', '10:30', 240, 30, 210])
+    expect(l.late).toBe(false)
+  })
+  it('지각은 실제 시각 그대로(깎지 않음), 4시간 미만이면 휴게 없음', () => {
+    const l = recognizeDay(rec('2026-12-18', '06:42', '10:30'), rules)
+    expect([l.inTime, l.minutes, l.late]).toEqual(['06:42', 228, true])
+  })
+  it('오후반은 12/7부터 10:30–14:30', () => {
+    const before = recognizeDay(rec('2026-12-03', '09:52', '14:05', '10:00'), rules)
+    const after = recognizeDay(rec('2026-12-18', '10:36', '14:40', '10:00'), rules)
+    expect([before.inTime, before.outTime]).toEqual(['10:00', '14:00'])
+    expect([after.inTime, after.outTime, after.late]).toEqual(['10:36', '14:30', true])
+  })
+  it('기록 없음·퇴근 누락·시각 이상은 확인 필요', () => {
+    expect(recognizeDay(rec('2026-12-17', null, null), rules).issues).toContain('no_record')
+    expect(recognizeDay(rec('2026-12-18', '10:30', null, '10:00'), rules).issues).toContain('missing_checkout')
+    expect(recognizeDay(rec('2026-12-11', '03:00', '06:00', '10:00'), rules).issues).toContain('odd_time')
+  })
+  it('결석·인정 결석은 시간 0', () => {
+    expect(recognizeDay(rec('2026-12-02', null, null, '06:30', { status: 'excused' }), rules).kind).toBe('excused')
+  })
+})
+
+describe('30분 맞춤(어르신께 유리하게)', () => {
+  const r30 = { ...rules, rounding: 'favor30' as const }
+  it('퇴근은 올림, 예정 종료를 넘지 않음', () => {
+    const l = recognizeDay(rec('2026-12-18', '06:19', '10:24'), r30)
+    expect([l.inTime, l.outTime, l.minutes]).toEqual(['06:30', '10:30', 210])
+    expect(l.earlyBy).toBe(6) // 표시용 원래 차이는 남는다
+  })
+  it('지각 출근은 내림, 예정 시작보다 앞서지 않음', () => {
+    const l = recognizeDay(rec('2026-12-18', '06:42', '10:30'), r30)
+    expect([l.inTime, l.outTime, l.minutes]).toEqual(['06:30', '10:30', 210])
+  })
+  it('크게 늦으면 그 30분 칸부터', () => {
+    const l = recognizeDay(rec('2026-12-18', '07:12', '09:05'), r30)
+    expect([l.inTime, l.outTime, l.minutes]).toEqual(['07:00', '09:30', 150])
+  })
+  it('분 단위(기본)는 그대로', () => {
+    expect(recognizeDay(rec('2026-12-18', '06:19', '10:24'), rules).outTime).toBe('10:24')
+  })
+})
+
+describe('예정과 금액', () => {
+  it('요일 계산', () => {
+    expect(weekdayOf('2026-12-21')).toBe(1) // 월
+    expect(weekdayOf('2026-12-25')).toBe(5) // 금
+  })
+  it('근무 요일은 2번 이상 나온 요일', () => {
+    const lines = ['2026-12-01', '2026-12-03', '2026-12-08', '2026-12-10', '2026-12-04'].map((d) =>
+      recognizeDay(rec(d, '06:25', '10:30'), rules),
+    )
+    expect(inferWeekdays(lines)).toEqual([2, 4]) // 화·목(금은 1번)
+  })
+  it('마감 뒤 예정은 근무 요일만, 성탄절·주말 제외', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: [rec('2026-12-21', '06:25', '10:30')], weekdays: [1, 3, 5] },
+      '2026-12',
+      rules,
+    )
+    const planned = s.lines.filter((l) => l.kind === 'planned').map((l) => l.date)
+    expect(planned).toEqual(['2026-12-28', '2026-12-30']) // 24(목)·25(금 성탄절) 제외, 월수금
+    expect(s.plannedMinutes).toBe(420)
+  })
+  it('근무 요일이 아닌 날의 「기록 없음」은 빼고, 근무 요일이면 확인 필요로 남긴다', () => {
+    const s = buildPersonSheet(
+      {
+        directoryId: 'x',
+        name: '가',
+        records: [rec('2026-12-01', '06:25', '10:30'), rec('2026-12-02', null, null), rec('2026-12-08', null, null)],
+        weekdays: [2, 4],
+      },
+      '2026-12',
+      rules,
+    )
+    expect(s.lines.filter((l) => l.date <= '2026-12-23').map((l) => [l.date, l.kind])).toEqual([
+      ['2026-12-01', 'worked'],
+      ['2026-12-08', 'unknown'],
+    ])
+    expect(s.issueCount).toBe(1)
+  })
+  it('마감일이 아직 안 왔으면 오늘 다음 날부터 예정', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: [rec('2026-12-18', '06:25', '10:30'), rec('2026-12-21', null, null)], weekdays: [1, 5] },
+      '2026-12',
+      { ...rules, today: '2026-12-20' },
+    )
+    expect(s.lines.filter((l) => l.kind === 'planned').map((l) => l.date)).toEqual(['2026-12-21', '2026-12-28'])
+    expect(s.issueCount).toBe(0)
+  })
+  it('「그날 근무 아님」은 기록 없는 날과 예정에서만 빠진다', () => {
+    const s = buildPersonSheet(
+      {
+        directoryId: 'x',
+        name: '가',
+        records: [rec('2026-12-01', '06:25', '10:30'), rec('2026-12-08', null, null), rec('2026-12-15', null, null)],
+        weekdays: [2],
+        offDates: ['2026-12-01', '2026-12-08', '2026-12-29'],
+      },
+      '2026-12',
+      { ...rules, today: '2026-12-20' },
+    )
+    // 12/1 은 기록이 있어 남고, 12/8 은 빠지고, 12/15 는 확인 필요로 남는다. 예정 12/22 는 남고 12/29 는 빠진다
+    expect(s.lines.map((l) => [l.date, l.kind])).toEqual([
+      ['2026-12-01', 'worked'],
+      ['2026-12-15', 'unknown'],
+      ['2026-12-22', 'planned'],
+    ])
+  })
+  it('예정 날 시간을 따로 정하면 그 시간으로 계산', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: [rec('2026-12-18', '06:25', '10:30')], weekdays: [2], plannedTimes: { '2026-12-22': { start: '06:30', end: '09:00' } } },
+      '2026-12',
+      { ...rules, today: '2026-12-20' },
+    )
+    const d22 = s.lines.find((l) => l.date === '2026-12-22')!
+    expect([d22.inTime, d22.outTime, d22.minutes]).toEqual(['06:30', '09:00', 150])
+  })
+  it('금액은 원 미만 절사', () => {
+    expect(wonOf(210, 10500)).toBe(36750)
+    expect(wonOf(7, 10500)).toBe(1225)
+    expect(wonOf(1, 10500)).toBe(175)
+    expect(wonOf(1, 10333)).toBe(172)
+  })
+  it('사람별 합계', () => {
+    const s = buildPersonSheet(
+      {
+        directoryId: 'x',
+        name: '가',
+        records: [rec('2026-12-01', '06:20', '10:31'), rec('2026-12-03', '06:20', '10:31')],
+        weekdays: [],
+        educationMinutes: 120,
+        deductions: { employment: 2000 },
+      },
+      '2026-12',
+      rules,
+    )
+    expect([s.workedDays, s.minutes]).toEqual([2, 420])
+    expect(s.pay.base).toBe(73500)
+    expect(s.pay.education).toBe(21000)
+    expect(s.pay.net).toBe(92500)
+  })
+})
+
+describe('출근부 화면을 여는 역할', () => {
+  it('운영관리자·담당자는 열고 수요처는 막힌다', async () => {
+    const { roleAllows } = await import('../shared/nav')
+    expect(roleAllows('master', '/senior/timesheet/book')).toBe(true)
+    expect(roleAllows('manager', '/senior/timesheet/book')).toBe(true)
+    expect(roleAllows('manager', '/senior/timesheet')).toBe(true)
+    expect(roleAllows('worksite', '/senior/timesheet/book')).toBe(false)
+  })
+})

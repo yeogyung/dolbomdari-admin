@@ -1,0 +1,166 @@
+<!--
+  출근부 대장 — 사람 × 날짜 표 하나. 종이 출근부·엑셀 대장처럼 보이게(가는 선, 합계는 오른쪽 끝, 결석은 「/」).
+  정상은 조용한 ✓, 고쳐야 할 칸만 붉게. 칸을 누르면 'edit', 이름을 누르면 'person' 을 올린다.
+-->
+<script setup lang="ts">
+import { hmText, isOffDay, WEEKDAY_KO, weekdayOf, windowFor, type DayLine, type PersonSheet, type Team, type TimesheetRules } from './calc'
+
+const props = defineProps<{
+  sheets: PersonSheet[]
+  days: string[]
+  rules: TimesheetRules
+  today: string
+  plannedAfter: string
+  showHours: boolean
+}>()
+const emit = defineEmits<{ edit: [person: PersonSheet, line: DayLine]; person: [person: PersonSheet] }>()
+
+/** 주말은 기록이 있는 날만 보인다 */
+const visibleDays = computed(() =>
+  props.days.filter((d) => ![0, 6].includes(weekdayOf(d)) || props.sheets.some((p) => p.lines.some((l) => l.date === d))),
+)
+const groups = computed(() =>
+  (['am', 'pm'] as Team[]).map((team) => ({ team, people: props.sheets.filter((p) => p.team === team) })).filter((g) => g.people.length),
+)
+function teamText(team: Team) {
+  const ws = props.rules.windows.filter((w) => w.team === team)
+  const cur = ws.find((w) => w.from <= props.plannedAfter && (!w.to || props.plannedAfter <= w.to)) ?? ws.at(-1)
+  return `${team === 'am' ? '오전반' : '오후반'}${cur ? ` ${cur.start}–${cur.end}` : ''}`
+}
+const firstPlanned = computed(() => visibleDays.value.find((d) => d > props.plannedAfter))
+const lineMap = computed(() => new Map(props.sheets.map((p) => [p.directoryId, new Map(p.lines.map((l) => [l.date, l]))])))
+const lineOf = (p: PersonSheet, d: string) => lineMap.value.get(p.directoryId)?.get(d)
+const isOff = (d: string) => isOffDay(d, props.rules.holidays)
+const editable = (l: DayLine | undefined) => !!l && ((!!l.shiftId && l.date <= props.today) || l.kind === 'planned')
+
+const MARGIN = 10 // 지각·조퇴는 10분 넘게 차이 날 때만 표시
+type Tone = 'ok' | 'late' | 'planned' | 'fix' | 'off'
+function toneOf(l: DayLine): Tone {
+  if (l.kind === 'planned') return 'planned'
+  if (l.kind === 'unknown' || l.issues.some((i) => i !== 'edited')) return 'fix'
+  if (l.kind === 'absent' || l.kind === 'excused') return 'off'
+  return l.lateBy > MARGIN || l.earlyBy > MARGIN ? 'late' : 'ok'
+}
+const TONE: Record<Tone, string> = {
+  ok: 'text-slate-600',
+  late: 'font-semibold text-amber-700',
+  planned: 'text-slate-400',
+  fix: 'bg-rose-50 font-semibold text-rose-700',
+  off: 'text-slate-600',
+}
+function text(l: DayLine): string {
+  if (l.kind === 'unknown') return l.issues.includes('missing_checkout') ? '퇴근\n누락' : l.issues.includes('missing_checkin') ? '출근\n누락' : '없음'
+  if (l.kind === 'absent') return '/'
+  if (l.kind === 'excused') return '인정'
+  if (l.issues.includes('odd_time') || l.issues.includes('beyond_schedule')) return '확인'
+  if (props.showHours) return hmText(l.minutes)
+  if (l.kind === 'planned') return '○'
+  return l.lateBy > MARGIN ? '지각' : l.earlyBy > MARGIN ? '조퇴' : '✓'
+}
+function tip(p: PersonSheet, l: DayLine) {
+  const w = l.team ? windowFor(props.rules, l.team, l.date) : null
+  const parts = [`${p.name} ${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`]
+  if (l.kind === 'planned') parts.push('근무 예정')
+  if (w) parts.push(`예정 ${w.start}–${w.end}`)
+  if (l.rawIn || l.rawOut) parts.push(`기록 ${l.rawIn ?? ''}–${l.rawOut ?? ''}`)
+  if (l.kind === 'worked') parts.push(`출근부 ${l.inTime}–${l.outTime} · ${hmText(l.minutes)}`)
+  if (l.lateBy) parts.push(`${l.lateBy}분 늦게 옴`)
+  if (l.earlyBy) parts.push(`${l.earlyBy}분 일찍 감`)
+  if (l.issues.includes('edited')) parts.push('담당자가 고친 기록')
+  if (l.memo) parts.push(`메모: ${l.memo}`)
+  return parts.join('\n')
+}
+const won = (n: number) => n.toLocaleString('ko-KR')
+const sum = computed(() => ({
+  days: props.sheets.reduce((a, p) => a + p.workedDays + p.plannedDays, 0),
+  minutes: props.sheets.reduce((a, p) => a + p.minutes + p.plannedMinutes, 0),
+  gross: props.sheets.reduce((a, p) => a + p.pay.gross, 0),
+}))
+</script>
+
+<template>
+  <div class="border border-slate-300 bg-white">
+    <div class="max-h-[calc(100vh-15rem)] overflow-auto">
+      <table class="w-full border-separate border-spacing-0 text-[15px] tabular-nums">
+        <thead>
+          <tr class="text-slate-600">
+            <th class="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-slate-300 bg-slate-50 px-3 py-2 text-left font-semibold">이름</th>
+            <th
+              v-for="d in visibleDays"
+              :key="d"
+              class="sticky top-0 z-20 min-w-9 border-b border-r border-slate-200 bg-slate-50 px-0 py-1.5 text-center font-normal"
+              :class="[isOff(d) ? 'text-rose-500' : '', d === firstPlanned ? 'tl-edge' : '']"
+            >
+              <div class="font-semibold" :class="d === today ? 'text-blue-700' : 'text-slate-800'">{{ Number(d.slice(8)) }}</div>
+              <div class="text-sm" :class="d === today ? 'font-semibold text-blue-700' : ''">{{ d === today ? '오늘' : WEEKDAY_KO[weekdayOf(d)] }}</div>
+            </th>
+            <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum">
+              <div class="flex w-56">
+                <span class="w-14 shrink-0 py-2 text-right">일수</span>
+                <span class="w-[4.5rem] shrink-0 py-2 text-right">시간</span>
+                <span class="w-24 shrink-0 py-2 pr-3 text-right">지급액</span>
+              </div>
+            </th>
+          </tr>
+        </thead>
+        <tbody v-for="g in groups" :key="g.team">
+          <tr>
+            <td class="sticky left-0 z-10 border-b border-slate-200 bg-white px-3 pb-1 pt-3 text-sm font-semibold text-slate-600" :colspan="visibleDays.length + 2">
+              <span class="sticky left-3">{{ teamText(g.team) }} · {{ g.people.length }}명</span>
+            </td>
+          </tr>
+          <tr v-for="p in g.people" :key="p.directoryId" class="group">
+            <td class="sticky left-0 z-10 whitespace-nowrap border-b border-r border-slate-200 border-r-slate-300 bg-white px-3 py-1 group-hover:bg-slate-50">
+              <button type="button" class="text-left font-semibold text-slate-900 hover:text-blue-700 hover:underline" @click="emit('person', p)">{{ p.name }}</button>
+            </td>
+            <td
+              v-for="d in visibleDays"
+              :key="d"
+              class="border-b border-r border-slate-200 p-0"
+              :class="[isOff(d) ? 'bg-slate-50' : '', d === firstPlanned ? 'tl-edge' : '']"
+            >
+              <button
+                v-if="lineOf(p, d)"
+                type="button"
+                class="relative block h-10 w-full text-center"
+                :class="[TONE[toneOf(lineOf(p, d)!)], text(lineOf(p, d)!).includes('\n') ? 'whitespace-pre-line text-xs leading-tight' : 'whitespace-nowrap', editable(lineOf(p, d)) ? 'cursor-pointer hover:bg-blue-50 hover:text-blue-800' : 'cursor-default']"
+                :title="tip(p, lineOf(p, d)!)"
+                @click="editable(lineOf(p, d)) && emit('edit', p, lineOf(p, d)!)"
+              >
+                {{ text(lineOf(p, d)!) }}
+                <i v-if="lineOf(p, d)!.issues.includes('edited')" class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500" />
+              </button>
+            </td>
+            <td class="sticky right-0 z-10 border-b border-slate-200 bg-white p-0 group-hover:bg-slate-50 tl-sum">
+              <div class="flex w-56 text-slate-900">
+                <span class="w-14 shrink-0 text-right">{{ p.workedDays + p.plannedDays }}</span>
+                <span class="w-[4.5rem] shrink-0 text-right">{{ hmText(p.minutes + p.plannedMinutes) }}</span>
+                <span class="w-24 shrink-0 pr-3 text-right font-semibold">{{ won(p.pay.gross) }}</span>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="font-semibold text-slate-900">
+            <td class="sticky bottom-0 left-0 z-30 border-r border-slate-300 bg-slate-50 px-3 py-2 tl-foot">합계 {{ sheets.length }}명</td>
+            <td class="sticky bottom-0 z-20 bg-slate-50 tl-foot" :colspan="visibleDays.length" />
+            <td class="sticky bottom-0 right-0 z-30 bg-slate-50 p-0 tl-foot tl-sum">
+              <div class="flex w-56">
+                <span class="w-14 shrink-0 py-2 text-right">{{ sum.days }}</span>
+                <span class="w-[4.5rem] shrink-0 py-2 text-right">{{ hmText(sum.minutes) }}</span>
+                <span class="w-24 shrink-0 py-2 pr-3 text-right">{{ won(sum.gross) }}</span>
+              </div>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</template>
+
+<style>
+.tl-edge { box-shadow: inset 2px 0 0 #64748b; }
+.tl-sum { box-shadow: inset 1px 0 0 #cbd5e1; }
+.tl-foot { box-shadow: inset 0 1px 0 #cbd5e1; }
+.tl-foot.tl-sum { box-shadow: inset 1px 1px 0 #cbd5e1; }
+</style>
