@@ -410,7 +410,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
 
   <!-- 설정 -->
   <div v-if="settingsOpen" :class="OVERLAY" @click.self="closeSettings">
-    <section :class="[DIALOG, 'max-h-[92vh] w-[760px] overflow-y-auto text-[15px]']" role="dialog" aria-modal="true" aria-label="설정">
+    <section :class="[DIALOG, 'max-h-[92vh] w-[840px] overflow-y-auto text-[15px]']" role="dialog" aria-modal="true" aria-label="설정">
       <div class="flex items-start justify-between">
         <h2 class="text-xl font-bold text-slate-900">설정</h2>
         <button type="button" class="grid size-8 place-items-center text-lg text-slate-400 hover:text-slate-900" aria-label="닫기" @click="closeSettings">✕</button>
@@ -435,25 +435,33 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         <button type="button" class="text-sm font-normal text-blue-700 hover:underline" @click="t.openWeekdays">사람별로 정하기</button>
       </h3>
 
-      <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">근무시간</h3>
+      <h3 class="mt-6 flex items-baseline justify-between border-b border-slate-200 pb-1.5 font-semibold text-slate-900">
+        근무시간
+        <button type="button" class="text-sm font-normal text-blue-700 hover:underline" @click="t.rules.windows.push({ team: 'am', from: `${t.month}-01`, start: '', end: '' })">근무표와 다른 시간 추가</button>
+      </h3>
+      <p class="mt-2 text-slate-700">근무표에 배정된 시간으로 계산합니다.</p>
       <div class="mt-3 space-y-2">
-        <div class="flex items-center gap-2 text-sm text-slate-600">
-          <span class="w-14 shrink-0" />
-          <span class="w-[17rem] shrink-0">출근 ~ 퇴근</span>
+        <div v-if="t.rules.windows.length" class="flex items-center gap-2 text-sm text-slate-600">
+          <span class="w-24 shrink-0">반</span>
+          <span class="w-[17.5rem] shrink-0">실제 출근 ~ 퇴근</span>
           <span>이 시간을 쓰는 기간 (끝을 비우면 계속)</span>
         </div>
         <div v-for="(w, i) in t.rules.windows" :key="i" class="flex items-center gap-2">
-          <span class="w-14 shrink-0 font-semibold text-slate-900">{{ w.team === 'am' ? '오전반' : '오후반' }}</span>
+          <select v-model="w.team" :class="[INPUT, 'w-24 shrink-0']" aria-label="반">
+            <option value="am">오전반</option>
+            <option value="pm">오후반</option>
+          </select>
           <input v-model="w.start" type="time" :class="[INPUT, 'w-32']" />
           <span class="text-slate-400">~</span>
           <input v-model="w.end" type="time" :class="[INPUT, 'w-32']" />
           <span class="w-2 shrink-0" />
-          <input v-model="w.from" type="date" :class="[INPUT, 'w-40']" />
+          <input v-model="w.from" type="date" :class="[INPUT, 'w-36']" />
           <span class="text-slate-400">~</span>
-          <input v-model="w.to" type="date" :class="[INPUT, 'w-40']" />
+          <input v-model="w.to" type="date" :class="[INPUT, 'w-36']" />
+          <button type="button" class="px-1 text-slate-400 hover:text-rose-700" :aria-label="`${w.team === 'am' ? '오전반' : '오후반'} 다른 시간 지우기`" @click="t.rules.windows.splice(i, 1)">✕</button>
         </div>
       </div>
-      <p class="mt-2 text-sm text-slate-500">일찍 출근하거나 늦게 퇴근해도 이 시간까지만 셉니다. 지각·조퇴는 실제 시각대로 셉니다.</p>
+      <p class="mt-2 text-sm text-slate-500">일찍 출근하거나 늦게 퇴근해도 예정 시간까지만 셉니다. 지각·조퇴는 실제 시각대로 셉니다.</p>
 
       <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">임금 계산</h3>
       <div class="mt-3 grid grid-cols-3 gap-3">

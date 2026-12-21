@@ -18,7 +18,6 @@ import {
   WEEKDAY_KO,
   weekdayOf,
   weekdaysText,
-  windowFor,
   type DayLine,
   type DayRecord,
   type EditForm,
@@ -87,7 +86,9 @@ export function useTimesheetPage() {
       const d = monthDefaults(month.value)
       cutoffDate.value = saved?.cutoffDate ?? d.cutoffDate
       payDate.value = saved?.payDate ?? d.payDate
-      rules.value = saved?.rules ?? defaultRules(month.value, cutoffDate.value)
+      const fresh = defaultRules(month.value, cutoffDate.value, worksite.value?.name ?? '')
+      // 예전 저장값(v 없음)은 청춘식당 시간이 모든 근무지에 들어가 있었다 → 근무시간만 새 기본값으로 바꾼다
+      rules.value = !saved?.rules ? fresh : saved.rules.v === 2 ? saved.rules : { ...saved.rules, v: 2, windows: fresh.windows }
       workContent.value = saved?.workContent ?? { am: '오전조 근무', pm: '오후조 근무' }
       orgNameOverride.value = saved?.orgName ?? ''
     } catch {
@@ -359,7 +360,7 @@ export function useTimesheetPage() {
   const editSaving = ref(false)
   const editError = ref('')
   const editWindow = computed(() =>
-    editing.value?.line.team ? windowFor(rules.value, editing.value.line.team, editing.value.line.date) : null,
+    editing.value?.line.planStart && editing.value.line.planEnd ? { start: editing.value.line.planStart, end: editing.value.line.planEnd } : null,
   )
   const issueQueue = computed(() => issueRows.value.filter((r) => r.line.shiftId && r.line.date <= todayStr()))
   const queuePos = computed(() => {
@@ -616,7 +617,7 @@ export function useTimesheetPage() {
     const failed: string[] = []
     for (const r of job.rows) {
       const shift = r.line.shiftId ? shiftById.value.get(r.line.shiftId) : null
-      const w = r.line.team ? windowFor(rules.value, r.line.team, r.line.date) : null
+      const w = r.line.planStart && r.line.planEnd ? { start: r.line.planStart, end: r.line.planEnd } : null
       try {
         if (!r.line.shiftId) throw new Error('기록 없음')
         // 이미 찍힌 출근·퇴근 시각은 지우지 않는다 — 빈 쪽만 예정 시각으로 채운다

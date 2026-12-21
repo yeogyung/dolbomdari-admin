@@ -9,7 +9,7 @@ import {
   type DayRecord,
 } from '../app/features/timesheet/calc'
 
-const rules = defaultRules('2026-12', '2026-12-23')
+const rules = defaultRules('2026-12', '2026-12-23', '청춘식당 근무지')
 const rec = (date: string, inT: string | null, outT: string | null, planned = '06:30', extra: Partial<DayRecord> = {}): DayRecord => ({
   shiftId: date,
   date,
@@ -218,9 +218,35 @@ describe('달마다 기본값', () => {
     const { monthDefaults } = await import('../app/features/timesheet/calc')
     expect(monthDefaults('2027-01')).toEqual({ cutoffDate: '2027-01-23', payDate: '2027-02-05' })
     expect(monthDefaults('2026-12')).toEqual({ cutoffDate: '2026-12-23', payDate: '2027-01-05' })
-    expect(defaultRules('2027-01', '2027-01-23').holidays).toEqual(['2027-01-01'])
-    expect(defaultRules('2026-12', '2026-12-23').holidays).toEqual(['2026-12-25'])
+    expect(defaultRules('2027-01', '2027-01-23', '청춘식당 근무지').holidays).toEqual(['2027-01-01'])
+    expect(defaultRules('2026-12', '2026-12-23', '청춘식당 근무지').holidays).toEqual(['2026-12-25'])
     // 12월 뒤로는 오후반 10:30–14:30 하나
-    expect(defaultRules('2027-01', '2027-01-23').windows.filter((w) => w.team === 'pm')).toEqual([{ team: 'pm', from: '2027-01-01', start: '10:30', end: '14:30' }])
+    expect(defaultRules('2027-01', '2027-01-23', '청춘식당 근무지').windows.filter((w) => w.team === 'pm')).toEqual([{ team: 'pm', from: '2027-01-01', start: '10:30', end: '14:30' }])
+  })
+})
+
+describe('근무시간은 근무표(배정)를 따른다', () => {
+  const other = { ...defaultRules('2026-12', '2026-12-23', '다른 근무지'), today: '2026-12-18' }
+  const r = (date: string, inT: string | null, outT: string | null): DayRecord => ({
+    ...rec(date, inT, outT),
+    plannedStart: '09:00',
+    plannedEnd: '13:00',
+  })
+  it('설정에 다른 시간이 없으면 근무표 시간으로 자르고, 지각도 근무표 기준', () => {
+    expect(other.windows).toEqual([])
+    const l = recognizeDay(r('2026-12-18', '08:50', '13:10'), other)
+    expect([l.planStart, l.planEnd, l.inTime, l.outTime, l.minutes, l.late]).toEqual(['09:00', '13:00', '09:00', '13:00', 210, false])
+    expect(recognizeDay(r('2026-12-18', '09:20', '13:00'), other).lateBy).toBe(20)
+  })
+  it('아직 오지 않은 날도 근무표 시간으로 채운다', () => {
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: [r('2026-12-17', '09:00', '13:00'), r('2026-12-18', '09:00', '13:00')] }, '2026-12', other)
+    const planned = s.lines.filter((l) => l.kind === 'planned')
+    expect(planned.length).toBeGreaterThan(0)
+    expect(planned.every((l) => l.inTime === '09:00' && l.outTime === '13:00' && l.minutes === 210)).toBe(true)
+  })
+  it('청춘식당 오후반만 예외 — 근무표 10:00–14:00, 12/7부터 실제 10:30–14:30', () => {
+    expect(rules.windows).toEqual([{ team: 'pm', from: '2026-12-07', start: '10:30', end: '14:30' }])
+    expect(recognizeDay(rec('2026-12-03', '09:55', '14:05', '10:00'), rules).planStart).toBe('10:00')
+    expect(recognizeDay(rec('2026-12-08', '10:25', '14:35', '10:00'), rules).planStart).toBe('10:30')
   })
 })

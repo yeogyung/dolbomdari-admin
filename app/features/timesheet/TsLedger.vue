@@ -3,7 +3,7 @@
   정상은 조용한 ✓, 고쳐야 할 칸만 붉게. 칸을 누르면 'edit', 이름을 누르면 'person' 을 올린다.
 -->
 <script setup lang="ts">
-import { hmText, isOffDay, WEEKDAY_KO, weekdayOf, windowFor, type DayLine, type PersonSheet, type Team, type TimesheetRules } from './calc'
+import { hmText, isOffDay, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet, type Team, type TimesheetRules } from './calc'
 
 const props = defineProps<{
   sheets: PersonSheet[]
@@ -42,10 +42,11 @@ const visibleDays = computed(() =>
 const groups = computed(() =>
   (['am', 'pm'] as Team[]).map((team) => ({ team, people: props.sheets.filter((p) => p.team === team) })).filter((g) => g.people.length),
 )
+/** 반 이름 옆 시간 — 그 반에서 가장 최근 날의 예정 시각(근무표 또는 설정의 다른 시간) */
 function teamText(team: Team) {
-  const ws = props.rules.windows.filter((w) => w.team === team)
-  const cur = ws.find((w) => w.from <= props.plannedAfter && (!w.to || props.plannedAfter <= w.to)) ?? ws.at(-1)
-  return `${team === 'am' ? '오전반' : '오후반'}${cur ? ` ${cur.start}–${cur.end}` : ''}`
+  const lines = props.sheets.filter((p) => p.team === team).flatMap((p) => p.lines.filter((l) => l.date <= props.plannedAfter && l.planStart))
+  const cur = lines.sort((a, b) => a.date.localeCompare(b.date)).at(-1)
+  return `${team === 'am' ? '오전반' : '오후반'}${cur ? ` ${cur.planStart}–${cur.planEnd}` : ''}`
 }
 const firstPlanned = computed(() => visibleDays.value.find((d) => d > props.plannedAfter))
 const lineMap = computed(() => new Map(props.sheets.map((p) => [p.directoryId, new Map(p.lines.map((l) => [l.date, l]))])))
@@ -80,7 +81,7 @@ function text(l: DayLine): string {
   return l.lateBy > MARGIN ? '지각' : l.earlyBy > MARGIN ? '조퇴' : '✓'
 }
 function tip(p: PersonSheet, l: DayLine) {
-  const w = l.team ? windowFor(props.rules, l.team, l.date) : null
+  const w = l.planStart && l.planEnd ? { start: l.planStart, end: l.planEnd } : null
   const parts = [`${p.name} ${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`]
   if (l.kind === 'planned') parts.push('근무 예정')
   if (w) parts.push(`예정 ${w.start}–${w.end}`)

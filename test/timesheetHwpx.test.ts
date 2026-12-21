@@ -5,7 +5,7 @@ import { TEXT_FILES } from '../app/features/timesheet/hwpxTemplate'
 import { buildPayslipSheet } from '../app/features/timesheet/xlsx'
 import * as tpl from '../app/features/timesheet/xlsxTemplate'
 
-const rules = { ...defaultRules('2026-12', '2026-12-23'), today: '2026-12-21' }
+const rules = { ...defaultRules('2026-12', '2026-12-23', '청춘식당 근무지'), today: '2026-12-21' }
 const rec = (date: string, inT: string | null, outT: string | null): DayRecord => ({
   shiftId: date,
   date,

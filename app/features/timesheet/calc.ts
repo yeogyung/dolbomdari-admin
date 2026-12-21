@@ -27,6 +27,12 @@ export interface BreakRule {
 }
 
 export interface TimesheetRules {
+  /** 설정 저장 형식 번호 — 2부터 windows 는 「근무표와 다르게 계산할 시간」만 담는다(전에는 모든 반의 시간을 담았다) */
+  v?: number
+  /**
+   * 근무표와 다르게 계산할 시간(반·기간별). 비어 있으면 근무표에 배정된 시간 그대로 계산한다.
+   * 근무표가 실제와 다를 때만 쓴다(예: 청춘식당 오후반 — 근무표 10:00–14:00, 실제 12/7부터 10:30–14:30).
+   */
   windows: ScheduleWindow[]
   breaks: BreakRule[]
   hourlyWage: number
@@ -81,6 +87,9 @@ export interface DayLine {
   /** 원본 시각 'HH:MM' */
   rawIn: string | null
   rawOut: string | null
+  /** 그날의 예정 시각 'HH:MM' — 기본은 근무표(배정) 시간, 설정에 「근무표와 다른 시간」이 있으면 그것 */
+  planStart: string | null
+  planEnd: string | null
   /** 인정 시각 'HH:MM' */
   inTime: string | null
   outTime: string | null
@@ -150,6 +159,8 @@ export function recognizeDay(rec: DayRecord, rules: TimesheetRules): DayLine {
     team,
     rawIn: rec.startedAt ? hm(seoulMinutes(rec.startedAt)) : null,
     rawOut: rec.endedAt ? hm(seoulMinutes(rec.endedAt)) : null,
+    planStart: hm(winStart),
+    planEnd: hm(winEnd),
     inTime: null,
     outTime: null,
     spanMinutes: 0,
@@ -225,24 +236,25 @@ export function plannedDays(
   team: Team,
   weekdays: number[],
   rules: TimesheetRules,
+  roster?: { start: string; end: string } | null,
 ): DayLine[] {
   return datesOfMonth(month)
     .filter((d) => d > recordsUntil(rules) && weekdays.includes(weekdayOf(d)) && !isOffDay(d, rules.holidays))
-    .map((date) => plannedLine(date, team, rules))
+    .map((date) => plannedLine(date, team, rules, roster))
 }
 
 /** 오늘 근무가 아직 안 끝났는가 — 예정 퇴근 1시간 뒤까지는 기록이 비어도 문제로 보지 않는다 */
 const TODAY_GRACE = 60
 export function stillToday(l: DayLine, rules: TimesheetRules): boolean {
-  if (rules.nowMinutes == null || !rules.today || l.date !== rules.today || l.kind !== 'unknown' || !l.team) return false
-  const win = windowFor(rules, l.team, l.date)
-  return !!win && rules.nowMinutes < toMin(win.end) + TODAY_GRACE
+  if (rules.nowMinutes == null || !rules.today || l.date !== rules.today || l.kind !== 'unknown' || !l.planEnd) return false
+  return rules.nowMinutes < toMin(l.planEnd) + TODAY_GRACE
 }
 
-export function plannedLine(date: string, team: Team, rules: TimesheetRules): DayLine {
+/** 근무 예정 줄. 시간은 설정의 「근무표와 다른 시간」이 있으면 그것, 없으면 근무표 시간(roster) */
+export function plannedLine(date: string, team: Team, rules: TimesheetRules, roster?: { start: string; end: string } | null): DayLine {
   {
     {
-      const win = windowFor(rules, team, date)
+      const win = windowFor(rules, team, date) ?? roster ?? null
       const span = win ? toMin(win.end) - toMin(win.start) : 0
       const brk = breakFor(rules, span)
       return {
@@ -252,6 +264,8 @@ export function plannedLine(date: string, team: Team, rules: TimesheetRules): Da
         team,
         rawIn: null,
         rawOut: null,
+        planStart: win?.start ?? null,
+        planEnd: win?.end ?? null,
         inTime: win?.start ?? null,
         outTime: win?.end ?? null,
         spanMinutes: span,
@@ -329,8 +343,15 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   const weekdays = p.weekdays ?? p.assignedWeekdays ?? assignedWeekdays(p.records)
   // 오늘 근무가 끝나기 전이면 빈 기록·퇴근 전 기록을 「근무 예정」으로 둔다(찍힌 출근 시각은 그대로 보여 준다)
   const pending = actual.filter((l) => stillToday(l, rules) && weekdays.includes(weekdayOf(l.date)))
-  const pendingLines = pending.map((l) => ({ ...plannedLine(l.date, l.team!, rules), rawIn: l.rawIn, memo: l.memo }))
-  const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules) : [])]
+  const pendingLines = pending.map((l) => ({
+    ...plannedLine(l.date, l.team!, rules, l.planStart && l.planEnd ? { start: l.planStart, end: l.planEnd } : null),
+    rawIn: l.rawIn,
+    memo: l.memo,
+  }))
+  // 아직 오지 않은 날의 시간은 근무표 시간 — 이 사람의 가장 최근 근무에 배정된 시간을 쓴다
+  const latest = [...p.records].sort((a, b) => a.date.localeCompare(b.date)).at(-1)
+  const roster = latest ? { start: latest.plannedStart.slice(0, 5), end: latest.plannedEnd.slice(0, 5) } : null
+  const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules, roster) : [])]
     .filter((l) => !(p.offDates ?? []).includes(l.date))
     .map((l) => {
       const t = p.plannedTimes?.[l.date]
@@ -410,19 +431,17 @@ export function monthDefaults(month: string): { cutoffDate: string; payDate: str
 }
 
 /**
- * 청춘식당 기준 기본값. 오후반은 2026-12-07 부터 10:30–14:30 이다(그 전 12/1~6 은 10:00–14:00).
- * 다른 근무지는 설정에서 근무시간을 맞춰야 한다(아직 근무표의 시간을 자동으로 쓰지 않는다).
+ * 기본 계산 기준. 근무시간은 근무표(배정)를 따르므로 windows 는 비어 있다.
+ * 예외 하나 — 청춘식당 오후반은 근무표가 10:00–14:00 인데 실제로는 2026-12-07 부터 10:30–14:30 이다
+ * (12/20 기관 안내, 근무표 미반영). 근무표를 고치면 이 예외는 지운다.
  */
-export function defaultRules(month: string, cutoffDate: string): TimesheetRules {
-  const pm: ScheduleWindow[] =
-    month === '2026-12'
-      ? [
-          { team: 'pm', from: `${month}-01`, to: `${month}-06`, start: '10:00', end: '14:00' },
-          { team: 'pm', from: `${month}-07`, start: '10:30', end: '14:30' },
-        ]
-      : [{ team: 'pm', from: `${month}-01`, start: month < '2026-12' ? '10:00' : '10:30', end: month < '2026-12' ? '14:00' : '14:30' }]
+export function defaultRules(month: string, cutoffDate: string, site = ''): TimesheetRules {
+  const windows: ScheduleWindow[] = []
+  if (site.includes('청춘식당') && month >= '2026-12')
+    windows.push({ team: 'pm', from: month === '2026-12' ? '2026-12-07' : `${month}-01`, start: '10:30', end: '14:30' })
   return {
-    windows: [{ team: 'am', from: `${month}-01`, start: '06:30', end: '10:30' }, ...pm],
+    v: 2,
+    windows,
     breaks: [{ minWorkMinutes: 240, breakMinutes: 30 }],
     hourlyWage: 10500,
     cutoffDate,
