@@ -34,6 +34,8 @@ export interface TimesheetRules {
   cutoffDate: string
   /** 오늘(서울). 마감일이 아직 안 왔으면 오늘 다음 날부터 예정 — 오지 않은 날을 「기록 없음」으로 잡지 않게 */
   today?: string
+  /** 지금 시각(서울, 자정부터 분). 넣으면 오늘 근무가 끝나기 전의 빈 기록을 「정리할 기록」으로 세지 않는다 */
+  nowMinutes?: number
   /**
    * 시간 맞춤. 'none' = 분 단위(실제 그대로). 'favor30' = 30분 단위, 출근은 내림·퇴근은 올림(예정 안에서). 시각만 보면 어르신께 유리하지만, 휴게 규칙과 겹치면
    * (예: 10:24 퇴근 → 10:30 → 4시간 → 휴게 30분) 분 단위보다 적게 나올 수 있다(2026-12-20 청춘식당 실데이터에서 확인).
@@ -224,7 +226,20 @@ export function plannedDays(
 ): DayLine[] {
   return datesOfMonth(month)
     .filter((d) => d > recordsUntil(rules) && weekdays.includes(weekdayOf(d)) && !isOffDay(d, rules.holidays))
-    .map((date) => {
+    .map((date) => plannedLine(date, team, rules))
+}
+
+/** 오늘 근무가 아직 안 끝났는가 — 예정 퇴근 1시간 뒤까지는 기록이 비어도 문제로 보지 않는다 */
+const TODAY_GRACE = 60
+export function stillToday(l: DayLine, rules: TimesheetRules): boolean {
+  if (rules.nowMinutes == null || !rules.today || l.date !== rules.today || l.kind !== 'unknown' || !l.team) return false
+  const win = windowFor(rules, l.team, l.date)
+  return !!win && rules.nowMinutes < toMin(win.end) + TODAY_GRACE
+}
+
+export function plannedLine(date: string, team: Team, rules: TimesheetRules): DayLine {
+  {
+    {
       const win = windowFor(rules, team, date)
       const span = win ? toMin(win.end) - toMin(win.start) : 0
       const brk = breakFor(rules, span)
@@ -247,7 +262,8 @@ export function plannedDays(
         issues: [],
         memo: null,
       }
-    })
+    }
+  }
 }
 
 export interface PersonInput {
@@ -307,7 +323,10 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
     .map((r) => recognizeDay(r, rules))
   const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : null
   const weekdays = p.weekdays ?? inferWeekdays(actual)
-  const planned = (team ? plannedDays(month, team, weekdays, rules) : [])
+  // 오늘 근무가 끝나기 전이면 빈 기록·퇴근 전 기록을 「근무 예정」으로 둔다(찍힌 출근 시각은 그대로 보여 준다)
+  const pending = actual.filter((l) => stillToday(l, rules) && weekdays.includes(weekdayOf(l.date)))
+  const pendingLines = pending.map((l) => ({ ...plannedLine(l.date, l.team!, rules), rawIn: l.rawIn, memo: l.memo }))
+  const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules) : [])]
     .filter((l) => !(p.offDates ?? []).includes(l.date))
     .map((l) => {
       const t = p.plannedTimes?.[l.date]
@@ -319,8 +338,10 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   // 배정이 매일 전원으로 잡혀 있어(부록 A) 근무 요일이 아닌 날의 「기록 없음」은 그 사람의 근무일이 아니다 → 뺀다.
   // 근무 요일인데 기록이 없으면 결근인지 미입력인지 모르므로 남겨 「확인 필요」로 보인다
   const off = new Set(p.offDates ?? [])
+  const pendingDates = new Set(pending.map((l) => l.date))
   const kept = actual.filter(
     (l) =>
+      !pendingDates.has(l.date) &&
       !(l.kind === 'unknown' && l.issues.includes('no_record') && (!weekdays.includes(weekdayOf(l.date)) || off.has(l.date))),
   )
   const lines = [...kept, ...planned].sort((a, b) => a.date.localeCompare(b.date))

@@ -84,17 +84,17 @@ const sum = computed(() => ({
       <table class="w-full border-separate border-spacing-0 text-[15px] tabular-nums">
         <thead>
           <tr class="text-slate-600">
-            <th class="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-slate-300 bg-slate-50 px-3 py-2 text-left font-semibold">이름</th>
+            <th class="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-slate-300 bg-sky-50 px-3 py-2 text-left font-semibold">이름</th>
             <th
               v-for="d in visibleDays"
               :key="d"
-              class="sticky top-0 z-20 min-w-9 border-b border-r border-slate-200 bg-slate-50 px-0 py-1.5 text-center font-normal"
-              :class="[isOff(d) ? 'text-rose-500' : '', d === firstPlanned ? 'tl-edge' : '']"
+              class="sticky top-0 z-20 min-w-9 border-b border-r border-slate-200 bg-sky-50 px-0 py-1.5 text-center font-normal"
+              :class="[isOff(d) ? 'text-rose-500' : '', d === today ? 'bg-sky-100' : '', d === firstPlanned ? 'tl-edge' : '']"
             >
               <div class="font-semibold" :class="d === today ? 'text-blue-700' : 'text-slate-800'">{{ Number(d.slice(8)) }}</div>
               <div class="text-sm" :class="d === today ? 'font-semibold text-blue-700' : ''">{{ d === today ? '오늘' : WEEKDAY_KO[weekdayOf(d)] }}</div>
             </th>
-            <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum">
+            <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-sky-50 p-0 font-semibold tl-sum">
               <div class="flex w-56">
                 <span class="w-14 shrink-0 py-2 text-right">일수</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">시간</span>
@@ -105,7 +105,7 @@ const sum = computed(() => ({
         </thead>
         <tbody v-for="g in groups" :key="g.team">
           <tr>
-            <td class="sticky left-0 z-10 border-b border-slate-200 bg-white px-3 pb-1 pt-3 text-sm font-semibold text-slate-600" :colspan="visibleDays.length + 2">
+            <td class="sticky left-0 z-10 border-b border-slate-200 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-slate-700" :colspan="visibleDays.length + 2">
               <span class="sticky left-3">{{ teamText(g.team) }} · {{ g.people.length }}명</span>
             </td>
           </tr>
@@ -117,7 +117,7 @@ const sum = computed(() => ({
               v-for="d in visibleDays"
               :key="d"
               class="border-b border-r border-slate-200 p-0"
-              :class="[isOff(d) ? 'bg-slate-50' : '', d === firstPlanned ? 'tl-edge' : '']"
+              :class="[isOff(d) ? 'bg-slate-50' : d === today ? 'bg-sky-50' : '', d === firstPlanned ? 'tl-edge' : '']"
             >
               <button
                 v-if="lineOf(p, d)"
@@ -142,9 +142,9 @@ const sum = computed(() => ({
         </tbody>
         <tfoot>
           <tr class="font-semibold text-slate-900">
-            <td class="sticky bottom-0 left-0 z-30 border-r border-slate-300 bg-slate-50 px-3 py-2 tl-foot">합계 {{ sheets.length }}명</td>
-            <td class="sticky bottom-0 z-20 bg-slate-50 tl-foot" :colspan="visibleDays.length" />
-            <td class="sticky bottom-0 right-0 z-30 bg-slate-50 p-0 tl-foot tl-sum">
+            <td class="sticky bottom-0 left-0 z-30 border-r border-slate-300 bg-sky-50 px-3 py-2 tl-foot">합계 {{ sheets.length }}명</td>
+            <td class="sticky bottom-0 z-20 bg-sky-50 tl-foot" :colspan="visibleDays.length" />
+            <td class="sticky bottom-0 right-0 z-30 bg-sky-50 p-0 tl-foot tl-sum">
               <div class="flex w-56">
                 <span class="w-14 shrink-0 py-2 text-right">{{ sum.days }}</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">{{ hmText(sum.minutes) }}</span>

@@ -13,6 +13,7 @@ import {
   hoursNum,
   ISSUE_LABELS,
   recordsUntil,
+  seoulMinutes,
   WEEKDAY_KO,
   weekdayOf,
   weekdaysText,
@@ -139,6 +140,7 @@ export function useTimesheetPage() {
     if (!keepSettings) restore()
     rules.value.cutoffDate = cutoffDate.value
     rules.value.today = todayStr()
+    rules.value.nowMinutes = seoulMinutes(new Date().toISOString())
     try {
       const all: AttendanceShift[] = []
       const last = datesOfMonth(month.value).at(-1)!

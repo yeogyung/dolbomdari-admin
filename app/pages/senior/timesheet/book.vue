@@ -1,8 +1,8 @@
 <!--
   출근부(새 화면, 2026-12-21) — 「대장 한 장」. 표 하나가 전부이고, 위에는 지금 할 일 한 줄과 버튼 하나만 둔다.
-  · 정리할 기록이 남았으면 「정리하기」(옆에서 목록이 열림), 없으면 「출근부 뽑기」 — Gusto 의 「다음 할 일 하나」
+  · 정리할 기록이 남았으면 「정리하기」(옆에서 목록이 열림), 없으면 「출근부 출력」 — Gusto 의 「다음 할 일 하나」
   · 칸을 누르면 고치기, 이름을 누르면 그 사람 서랍(기록 / 출근부·명세서) — 시프티 달력형, Jibble
-  · 뽑는 것은 「뽑기」 하나, 가끔 바꾸는 것은 「설정」 하나에 모았다
+  · 출력은 「출력」 하나, 가끔 바꾸는 것은 「설정」 하나에 모았다
   계산·저장은 첫 화면(index.vue)과 같다(features/timesheet/usePage.ts). 둘 중 하나를 고르면 다른 쪽 파일만 지우면 된다.
 -->
 <script setup lang="ts">
@@ -121,13 +121,16 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
 
 <template>
   <div class="flex flex-col gap-4 text-[15px] print:hidden">
-    <!-- 무엇을 보고 있는지 · 뽑기 · 설정 -->
+    <!-- 무엇을 보고 있는지 · 출력 · 설정 -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
-        <select v-model="t.worksiteId" aria-label="근무지" class="h-10 rounded-md border border-slate-300 bg-white px-3 text-[15px] font-semibold text-slate-900">
-          <option value="" disabled>근무지 선택</option>
-          <option v-for="w in t.worksites" :key="w.id" :value="w.id">{{ w.name }}</option>
-        </select>
+        <span class="relative">
+          <select v-model="t.worksiteId" aria-label="근무지" class="h-10 appearance-none rounded-md border border-slate-300 bg-white pl-3 pr-9 text-[15px] font-semibold text-slate-900">
+            <option value="" disabled>근무지 선택</option>
+            <option v-for="w in t.worksites" :key="w.id" :value="w.id">{{ w.name }}</option>
+          </select>
+          <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">▾</span>
+        </span>
         <div class="flex h-10 items-center rounded-md border border-slate-300 bg-white">
           <button type="button" class="h-full px-3 text-slate-500 hover:text-slate-900" aria-label="이전 달" @click="t.shiftMonth(-1)">‹</button>
           <span class="min-w-24 text-center font-semibold text-slate-900">{{ t.monthLabel }}</span>
@@ -137,7 +140,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       <div class="flex items-center gap-2">
         <button type="button" :class="BTN" @click="openSettings">설정</button>
         <div class="relative">
-          <button type="button" :class="BTN" :disabled="!t.sheets.length" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">뽑기 <span class="text-xs text-slate-400">▾</span></button>
+          <button type="button" :class="BTN" :disabled="!t.sheets.length" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">출력 <span class="text-xs text-slate-400">▾</span></button>
           <template v-if="menuOpen">
             <div class="fixed inset-0 z-30" @click="menuOpen = false" />
             <ul class="absolute right-0 top-11 z-40 w-56 rounded-md border border-slate-300 bg-white py-1 shadow-lg">
@@ -165,7 +168,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           <span class="ml-3 text-slate-500">{{ t.md(t.cutoffDate) }} 마감<template v-if="t.totals.plannedDays"> · 남은 날은 근무 예정으로 들어갑니다</template></span>
         </p>
         <button v-if="t.totals.issues" type="button" :class="BTN_PRIMARY" @click="fixOpen = true">정리하기</button>
-        <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 뽑기</button>
+        <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 출력</button>
       </div>
 
       <TsLedger
@@ -351,7 +354,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     </section>
   </div>
 
-  <!-- 뽑기 전에 알려 줄 것 -->
+  <!-- 출력 전에 알려 줄 것 -->
   <div v-if="t.precheck" :class="OVERLAY" @click.self="t.precheck = null">
     <section :class="[DIALOG, 'w-[440px]']" role="dialog" aria-modal="true" aria-label="인쇄 전 확인">
       <h2 class="text-lg font-bold text-slate-900">{{ t.precheck.kind === 'timesheet' ? '출근부' : '임금명세서' }} 인쇄 · {{ t.precheck.only ? t.precheck.only.name : `${t.sheets.length}명` }}</h2>

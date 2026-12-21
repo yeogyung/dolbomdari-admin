@@ -180,3 +180,29 @@ describe('출근부 화면을 여는 역할', () => {
     expect(roleAllows('worksite', '/senior/timesheet/book')).toBe(false)
   })
 })
+
+describe('오늘 근무가 끝나기 전', () => {
+  const recs = [rec('2026-12-18', '06:25', '10:31'), rec('2026-12-21', null, null), rec('2026-12-22', null, null)]
+  const sheetAt = (nowMinutes: number | undefined) =>
+    buildPersonSheet({ directoryId: 'x', name: '가', records: recs, weekdays: [1, 2, 3, 4, 5] }, '2026-12', { ...rules, today: '2026-12-22', nowMinutes })
+  it('오늘 빈 기록은 「정리할 기록」이 아니라 근무 예정으로 둔다(어제 것은 그대로 문제)', () => {
+    const s = sheetAt(60) // 새벽 1시
+    expect(s.lines.find((l) => l.date === '2026-12-22')?.kind).toBe('planned')
+    expect(s.lines.find((l) => l.date === '2026-12-21')?.issues).toContain('no_record')
+    expect(s.issueCount).toBe(1)
+  })
+  it('예정 퇴근 1시간이 지나면 문제로 센다', () => {
+    const s = sheetAt(11 * 60 + 31) // 오전반 10:30 + 1시간 뒤
+    expect(s.lines.find((l) => l.date === '2026-12-22')?.issues).toContain('no_record')
+    expect(s.issueCount).toBe(2)
+  })
+  it('출근만 찍힌 오늘 기록은 근무 예정으로 두고 찍힌 시각은 남긴다', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: [rec('2026-12-22', '06:28', null)], weekdays: [2] },
+      '2026-12',
+      { ...rules, today: '2026-12-22', nowMinutes: 8 * 60 },
+    )
+    const l = s.lines.find((x) => x.date === '2026-12-22')!
+    expect([l.kind, l.rawIn, s.issueCount]).toEqual(['planned', '06:28', 0])
+  })
+})
