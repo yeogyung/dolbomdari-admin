@@ -166,10 +166,10 @@ export function useTimesheetPage() {
       const [ws, ps] = await Promise.all([api.listAllWorksites(), api.listPrograms().catch(() => ({ items: [] as Program[] }))])
       worksites.value = ws
       programs.value = ps.items
-      // 마지막으로 고른 근무지를 기억한다(이 브라우저). 없거나 사라졌으면 청춘식당
+      // 마지막으로 고른 근무지를 기억한다(이 브라우저). 없거나 사라졌으면 청춘식당, 맡은 근무지가 하나뿐이면 그 근무지
       const last = localStorage.getItem(LAST_WORKSITE_KEY)
       worksiteId.value ||=
-        (last && ws.some((w) => w.id === last) ? last : '') || ws.find((w) => w.name.includes('청춘식당'))?.id || ''
+        (last && ws.some((w) => w.id === last) ? last : '') || ws.find((w) => w.name.includes('청춘식당'))?.id || (ws.length === 1 ? ws[0]!.id : '')
     } catch (e) {
       error.value = dboErrorMessage(e)
     }
