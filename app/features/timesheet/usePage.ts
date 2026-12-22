@@ -12,6 +12,7 @@ import {
   hmText,
   hoursNum,
   monthDefaults,
+  assignedWeekdays,
   withTeamNames,
   ISSUE_LABELS,
   recordsUntil,
@@ -85,8 +86,8 @@ export function useTimesheetPage() {
       overrides.value = saved?.overrides ?? {}
       // 달을 바꾸면 마감일·지급일도 그 달 기준으로 잡는다(앞 달 날짜가 남으면 기록이 하나도 안 읽힌다)
       const d = monthDefaults(month.value)
-      cutoffDate.value = saved?.cutoffDate ?? d.cutoffDate
-      payDate.value = saved?.payDate ?? d.payDate
+      cutoffDate.value = saved?.cutoffDate || d.cutoffDate
+      payDate.value = saved?.payDate || d.payDate
       const fresh = defaultRules(month.value, cutoffDate.value, worksite.value?.name ?? '')
       // 예전 저장값(v 없음)은 청춘식당 시간이 모든 근무지에 들어가 있었다 → 근무시간만 새 기본값으로 바꾼다
       // v2 까지는 시급 10,500원(청춘식당)이 모든 근무지의 기본값이었다 → 다른 근무지는 「정하지 않음」으로 되돌린다
@@ -111,7 +112,8 @@ export function useTimesheetPage() {
       storageKey.value,
       JSON.stringify({
         overrides: overrides.value,
-        rules: rules.value,
+        // 오늘·지금 시각은 저장하지 않는다(가져온 설정에 옛 날짜가 남아 계산이 틀어지지 않게)
+        rules: { ...rules.value, today: undefined, nowMinutes: undefined },
         workContent: workContent.value,
         payDate: payDate.value,
         cutoffDate: cutoffDate.value,
@@ -149,6 +151,9 @@ export function useTimesheetPage() {
   }
   /** 사람별 배정 요일(근무표) */
   const assigned = ref<Record<string, number[]>>({})
+  const assignedPeriods = ref<Record<string, { weekdays: number[]; from: string | null; to: string | null }[]>>({})
+  /** 아직 시작하지 않은 달(1일이 오늘보다 뒤) — 읽을 기록이 없다 */
+  const notStarted = ref(false)
   const loading = ref(false)
   const error = ref('')
   const loadedAt = ref('')
@@ -172,9 +177,16 @@ export function useTimesheetPage() {
   async function load({ keepSettings = false } = {}) {
     if (!worksiteId.value) return
     const my = ++seq
+    lastLoad = Date.now()
     loading.value = true
     error.value = ''
-    if (!keepSettings) restore()
+    if (!keepSettings) {
+      // 근무지·달을 바꿨으면 앞 근무지의 사람을 먼저 비운다 — 불러오기가 실패해도 새 설정에 옛 사람이 섞여 보이지 않게
+      shifts.value = []
+      assigned.value = {}
+      assignedPeriods.value = {}
+      restore()
+    }
     rules.value.cutoffDate = cutoffDate.value
     rules.value.today = todayStr()
     rules.value.nowMinutes = seoulMinutes(new Date().toISOString())
@@ -183,6 +195,11 @@ export function useTimesheetPage() {
       const last = datesOfMonth(month.value).at(-1)!
       const until = recordsUntil(rules.value)
       const to = until < last ? until : last
+      notStarted.value = to < `${month.value}-01`
+      if (notStarted.value) {
+        if (my === seq) loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
+        return
+      }
       for (let page = 1; ; page++) {
         const res = await api.listAttendance({ page, size: 100, from: `${month.value}-01`, to, worksiteId: worksiteId.value })
         all.push(...res.items)
@@ -190,12 +207,17 @@ export function useTimesheetPage() {
       }
       // 근무 요일은 근무표 배정을 따른다(배정 요일: ISO 1=월 … 7=일 → 0=일 … 6=토). 못 읽으면 근무가 잡힌 날에서 구한다
       const byPerson: Record<string, number[]> = {}
+      const periods: Record<string, { weekdays: number[]; from: string | null; to: string | null }[]> = {}
       try {
         for (let page = 1; ; page++) {
           const res = await api.listAssignments({ page, size: 100, worksiteId: worksiteId.value })
           for (const a of res.items) {
             const overlaps = (!a.period_start || a.period_start <= last) && (!a.period_end || a.period_end >= `${month.value}-01`)
-            if (overlaps) byPerson[a.directory_id] = [...new Set([...(byPerson[a.directory_id] ?? []), ...a.weekdays.map((w) => w % 7)])].sort()
+            if (!overlaps) continue
+            const wds = a.weekdays.map((w) => w % 7)
+            byPerson[a.directory_id] = [...new Set([...(byPerson[a.directory_id] ?? []), ...wds])].sort()
+            // 배정 기간을 함께 둔다 — 달 중간에 끝나거나 바뀐 배정은 그 기간 안에서만 근무 예정을 잡는다
+            ;(periods[a.directory_id] ??= []).push({ weekdays: wds, from: a.period_start, to: a.period_end })
           }
           if (page * 100 >= res.total || !res.items.length) break
         }
@@ -205,6 +227,7 @@ export function useTimesheetPage() {
       if (my !== seq) return
       shifts.value = all
       assigned.value = byPerson
+      assignedPeriods.value = periods
       loadSiteRate(my)
       loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
     } catch (e) {
@@ -218,8 +241,18 @@ export function useTimesheetPage() {
     await load()
   })
   watch([worksiteId, month], () => load())
+  // 화면을 오래 켜 두었다가 돌아오면 「오늘」과 지금 시각을 새로 잡는다(어제의 빈 기록이 근무 예정으로 남지 않게)
+  let lastLoad = Date.now()
+  function onVisible() {
+    if (document.visibilityState !== 'visible' || loading.value || editing.value) return
+    if (todayStr() !== rules.value.today || Date.now() - lastLoad > 30 * 60 * 1000) load({ keepSettings: true })
+  }
+  onMounted(() => document.addEventListener('visibilitychange', onVisible))
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
   watch(worksiteId, (id) => id && localStorage.setItem(LAST_WORKSITE_KEY, id))
   watch(cutoffDate, (v) => {
+    // 날짜 칸을 지우면 빈 값이 된다 — 그대로 두면 한 달 전체가 근무 예정으로 계산되므로 그 달 기본 마감일로 되돌린다
+    if (!v) return void (cutoffDate.value = monthDefaults(month.value).cutoffDate)
     rules.value.cutoffDate = v
     if (!restoring) load({ keepSettings: true })
   })
@@ -255,6 +288,7 @@ export function useTimesheetPage() {
             records: p.records,
             weekdays: o.weekdays,
             assignedWeekdays: assigned.value[id],
+            assignments: assignedPeriods.value[id],
             offDates: o.offDates,
             plannedTimes: o.plannedTimes,
             educationMinutes: o.educationMinutes,
@@ -390,6 +424,7 @@ export function useTimesheetPage() {
   // 창을 연 뒤 다른 곳에서 고쳤으면 서버가 409 로 막는다(expectedUpdatedAt). 오늘 이후 날은 고치지 않는다(예정).
   const shiftById = computed(() => new Map(shifts.value.map((s) => [s.id, s])))
   const editing = ref<{ person: PersonSheet; line: DayLine } | null>(null)
+  const editVersion = ref<ReturnType<typeof attendanceVersion> | undefined>(undefined)
   const editForm = ref<EditForm>({ status: 'present', start: '', end: '', memo: '' })
   const editSaving = ref(false)
   const editError = ref('')
@@ -405,7 +440,10 @@ export function useTimesheetPage() {
   function openEditor(person: PersonSheet, line: DayLine) {
     if (line.kind === 'planned') return openPlanned(person, line)
     if (!line.shiftId || line.date > todayStr()) return
-    const st = shiftById.value.get(line.shiftId)?.attendance?.status
+    const opened = shiftById.value.get(line.shiftId)
+    const st = opened?.attendance?.status
+    // 창을 연 때의 버전 — 저장할 때 이 값과 다르면 서버가 막는다(그사이 다른 곳에서 고친 기록)
+    editVersion.value = opened ? attendanceVersion(opened) : undefined
     editing.value = { person, line }
     editForm.value = {
       status: st === 'absent' || st === 'excused' || st === 'late' ? st : 'present',
@@ -467,7 +505,7 @@ export function useTimesheetPage() {
         endedAt: working ? isoAt(cur.line.date, f.end) : null,
         method: 'manual',
         memo: f.memo.trim() || null,
-        expectedUpdatedAt: shift ? attendanceVersion(shift) : undefined,
+        expectedUpdatedAt: editVersion.value ?? (shift ? attendanceVersion(shift) : undefined),
       })
       const shiftId = cur.line.shiftId
       const label = `${cur.person.name} ${md(cur.line.date)}`
@@ -499,6 +537,8 @@ export function useTimesheetPage() {
   ) {
     try {
       const now = shiftById.value.get(shiftId)
+      // 근무지나 달을 바꾼 뒤에는 지금 기록을 볼 수 없다 — 확인 없이 덮어쓰지 않는다
+      if (!now) return void toast.add({ title: '되돌리지 못했습니다', description: '근무지나 달을 바꾼 뒤에는 되돌릴 수 없습니다. 그 칸을 다시 고쳐 주세요.', color: 'warning' })
       await api.patchAttendance(shiftId, {
         status: before.status,
         // DB 에서 읽은 시각(+00:00)을 서버가 받는 형식(…Z)으로 바꿔 보낸다 — 그대로 보내면 400 bad_request(12/20 시험에서 확인)
@@ -566,7 +606,13 @@ export function useTimesheetPage() {
     weekdayDraft.value[id] = ws
   }
   function saveWeekdays() {
-    for (const [id, ws] of Object.entries(weekdayDraft.value)) ov(id).weekdays = ws
+    // 배정(기본값)과 같은 사람은 따로 적지 않는다 — 적어 두면 나중에 근무표를 고쳐도 이 달에는 반영되지 않는다
+    for (const [id, ws] of Object.entries(weekdayDraft.value)) {
+      const base = assigned.value[id] ?? assignedWeekdays(shifts.value.filter((s) => s.directory_id === id).map((s) => ({ date: s.work_date })))
+      const same = base.length === ws.length && base.every((w, i) => w === [...ws].sort()[i])
+      if (same) delete ov(id).weekdays
+      else ov(id).weekdays = [...ws].sort()
+    }
     weekdaysOpen.value = false
     toast.add({ title: '근무 요일 저장함', color: 'success' })
   }
@@ -701,7 +747,7 @@ export function useTimesheetPage() {
       if (data.worksiteId !== worksiteId.value || data.month !== month.value)
         throw new Error('지금 고른 근무지·달과 다른 파일입니다.')
       localStorage.setItem(storageKey.value, JSON.stringify(data.saved))
-      restore()
+      await load() // 설정을 다시 읽고 오늘 기준으로 기록도 다시 불러온다
       toast.add({ title: '설정 가져옴', color: 'success' })
     } catch (err: any) {
       toast.add({ title: '가져오지 못했습니다', description: err?.message, color: 'error' })
@@ -869,6 +915,7 @@ export function useTimesheetPage() {
   }
 
   return {
+    notStarted,
     siteRate,
     twoTeams,
     api,

@@ -127,7 +127,8 @@ export function seoulMinutes(iso: string): number {
 export const teamOf = (plannedStart: string): Team => (toMin(plannedStart) < 9 * 60 ? 'am' : 'pm')
 
 export function windowFor(rules: Pick<TimesheetRules, 'windows'>, team: Team, date: string): ScheduleWindow | null {
-  return rules.windows.find((w) => w.team === team && w.from <= date && (!w.to || date <= w.to)) ?? null
+  // 출근·퇴근을 다 넣지 않은 줄(설정에서 입력하다 만 것)은 없는 것으로 본다 — 빈 시간이 0분으로 계산되지 않게
+  return rules.windows.find((w) => w.start && w.end && w.end > w.start && w.team === team && w.from <= date && (!w.to || date <= w.to)) ?? null
 }
 
 export function breakFor(rules: Pick<TimesheetRules, 'breaks'>, span: number): number {
@@ -237,9 +238,12 @@ export function plannedDays(
   weekdays: number[],
   rules: TimesheetRules,
   roster?: { start: string; end: string } | null,
+  /** 그 날이 근무일인가(배정 기간까지 본다). 없으면 요일만 본다 */
+  isWorkday: (date: string) => boolean = (d) => weekdays.includes(weekdayOf(d)),
 ): DayLine[] {
+  // 공휴일은 뺀다. 토·일은 그 요일에 배정이 있을 때만 근무일이다(주말 근무 근무지)
   return datesOfMonth(month)
-    .filter((d) => d > recordsUntil(rules) && weekdays.includes(weekdayOf(d)) && !isOffDay(d, rules.holidays))
+    .filter((d) => d > recordsUntil(rules) && isWorkday(d) && !rules.holidays.includes(d))
     .map((date) => plannedLine(date, team, rules, roster))
 }
 
@@ -290,6 +294,11 @@ export interface PersonInput {
   weekdays?: number[]
   /** 근무표 배정의 요일(0=일 … 6=토). 없으면 근무가 잡힌 날에서 구한다 */
   assignedWeekdays?: number[]
+  /**
+   * 근무표 배정(기간·요일). 있으면 아직 오지 않은 날의 근무 예정을 **배정 기간 안에서만** 잡는다 —
+   * 배정이 달 중간에 끝났거나 바뀐 사람에게 끝난 뒤의 날까지 임금을 잡지 않게.
+   */
+  assignments?: { weekdays: number[]; from: string | null; to: string | null }[]
   /**
    * 「그날 근무 아님」으로 뺀 날(Deputy 의 Discard). DB 에 결석을 쓰지 않는다 — 근무 요일 추정이 넉넉해 생긴
    * 「기록 없음」이 원래 쉬는 날일 때 쓴다. 기록이 있는 날은 빼지 않는다(그건 출결을 고쳐야 한다)
@@ -343,8 +352,13 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
     .map((r) => recognizeDay(r, rules))
   const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : null
   const weekdays = p.weekdays ?? p.assignedWeekdays ?? assignedWeekdays(p.records)
+  // 화면에서 요일을 직접 정했으면 그 요일, 아니면 배정 기간 안의 배정 요일
+  const isWorkday = (d: string) =>
+    p.weekdays || !p.assignments?.length
+      ? weekdays.includes(weekdayOf(d))
+      : p.assignments.some((a) => (!a.from || a.from <= d) && (!a.to || d <= a.to) && a.weekdays.includes(weekdayOf(d)))
   // 오늘 근무가 끝나기 전이면 빈 기록·퇴근 전 기록을 「근무 예정」으로 둔다(찍힌 출근 시각은 그대로 보여 준다)
-  const pending = actual.filter((l) => stillToday(l, rules) && weekdays.includes(weekdayOf(l.date)))
+  const pending = actual.filter((l) => stillToday(l, rules) && isWorkday(l.date))
   const pendingLines = pending.map((l) => ({
     ...plannedLine(l.date, l.team!, rules, l.planStart && l.planEnd ? { start: l.planStart, end: l.planEnd } : null),
     rawIn: l.rawIn,
@@ -353,7 +367,7 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   // 아직 오지 않은 날의 시간은 근무표 시간 — 이 사람의 가장 최근 근무에 배정된 시간을 쓴다
   const latest = [...p.records].sort((a, b) => a.date.localeCompare(b.date)).at(-1)
   const roster = latest ? { start: latest.plannedStart.slice(0, 5), end: latest.plannedEnd.slice(0, 5) } : null
-  const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules, roster) : [])]
+  const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules, roster, isWorkday) : [])]
     .filter((l) => !(p.offDates ?? []).includes(l.date))
     .map((l) => {
       const t = p.plannedTimes?.[l.date]
@@ -369,7 +383,8 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   const kept = actual.filter(
     (l) =>
       !pendingDates.has(l.date) &&
-      !(l.kind === 'unknown' && l.issues.includes('no_record') && (!weekdays.includes(weekdayOf(l.date)) || off.has(l.date))),
+      // 근무일이 아닌 날·쉬는 날로 뺀 날·공휴일의 빈 기록은 문제로 세지 않는다
+      !(l.kind === 'unknown' && l.issues.includes('no_record') && (!isWorkday(l.date) || off.has(l.date) || rules.holidays.includes(l.date))),
   )
   const lines = [...kept, ...planned].sort((a, b) => a.date.localeCompare(b.date))
   const worked = lines.filter((l) => l.kind === 'worked')

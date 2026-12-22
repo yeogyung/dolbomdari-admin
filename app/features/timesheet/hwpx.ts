@@ -103,6 +103,8 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   const extra = rows - BASE_ROWS
   x = setCell(x, 0, 0, `  사업단명：${input.orgName}`)
   x = setCell(x, 0, 4, `  참여자 성명: ${p.name}`)
+  // 둘째 쪽부터는 연번을 이어서 센다(26, 27 …)
+  if (pageIdx > 0) for (let i = 0; i < rows; i++) x = setCell(x, FIRST_ROW + i, 0, String(pageIdx * rows + i + 1))
   lines.forEach((l, i) => {
     const r = FIRST_ROW + i
     x = setCell(x, r, 1, md(l.date))

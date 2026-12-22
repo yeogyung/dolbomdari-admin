@@ -81,6 +81,7 @@ describe('출근부 hwpx', () => {
     const x = buildTimesheetSection(section, many)
     expect(x.match(/<hp:tbl /g)!.length).toBe(2)
     expect(texts(x).some((v) => v.includes('2/2쪽'))).toBe(true)
+    expect(texts(x)).toContain('26') // 둘째 쪽 연번은 이어서
   })
 
   it('zip: mimetype 이 맨 앞, 압축 없음', async () => {

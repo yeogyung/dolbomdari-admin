@@ -112,14 +112,14 @@ const sum = computed(() => ({
 <template>
   <div class="border border-slate-300 bg-white">
     <div class="max-h-[calc(100vh-15rem)] overflow-auto">
-      <table class="w-full border-separate border-spacing-0 text-[15px] tabular-nums">
+      <table class="w-full border-separate border-spacing-0 text-[13px] tabular-nums min-[1400px]:text-[15px]">
         <thead>
           <tr class="text-slate-600">
             <th class="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-slate-300 bg-slate-50 px-3 py-2 text-left font-semibold">이름</th>
             <th
               v-for="d in visibleDays"
               :key="d"
-              class="sticky top-0 z-20 min-w-9 border-b border-r border-slate-200 bg-slate-50 px-0 py-1.5 text-center font-normal"
+              class="sticky top-0 z-20 min-w-7 border-b border-r border-slate-200 bg-slate-50 px-0 py-1.5 text-center font-normal min-[1400px]:min-w-9"
               :class="[isOff(d) ? 'text-rose-500' : '', d === firstPlanned ? 'tl-edge' : '', selecting ? 'cursor-pointer hover:bg-blue-50' : '']"
               :title="selecting ? '이 날의 붉은 칸 모두 고르기' : undefined"
               @click="clickDay(d)"
@@ -127,7 +127,7 @@ const sum = computed(() => ({
               <div class="font-semibold" :class="d === today ? 'text-blue-700' : 'text-slate-800'">{{ Number(d.slice(8)) }}</div>
               <div class="text-sm" :class="d === today ? 'font-semibold text-blue-700' : ''">{{ d === today ? '오늘' : WEEKDAY_KO[weekdayOf(d)] }}</div>
             </th>
-            <th class="sticky right-0 top-0 z-30 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum">
+            <th class="top-0 z-20 border-b border-slate-300 bg-slate-50 p-0 font-semibold tl-sum sticky min-[1200px]:right-0 min-[1200px]:z-30">
               <div class="flex w-56">
                 <span class="w-14 shrink-0 py-2 text-right">일수</span>
                 <span class="w-[4.5rem] shrink-0 py-2 text-right">시간</span>
@@ -168,7 +168,7 @@ const sum = computed(() => ({
                 <i v-if="showEdited && lineOf(p, d)!.issues.includes('edited')" class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500" />
               </button>
             </td>
-            <td class="sticky right-0 z-10 border-b border-slate-200 bg-white p-0 group-hover:bg-slate-50 tl-sum">
+            <td class="border-b border-slate-200 bg-white p-0 group-hover:bg-slate-50 tl-sum min-[1200px]:sticky min-[1200px]:right-0 min-[1200px]:z-10">
               <div class="flex w-56 items-center text-slate-900">
                 <span class="w-14 shrink-0 text-right leading-tight">{{ p.workedDays }}<span v-if="p.plannedDays" class="block text-xs text-slate-400">+{{ p.plannedDays }}</span></span>
                 <span class="w-[4.5rem] shrink-0 text-right leading-tight">{{ hmText(p.minutes) }}<span v-if="p.plannedDays" class="block text-xs text-slate-400">+{{ hmText(p.plannedMinutes) }}</span></span>
@@ -181,7 +181,7 @@ const sum = computed(() => ({
           <tr class="font-semibold text-slate-900">
             <td class="sticky bottom-0 left-0 z-30 border-r border-slate-300 bg-slate-50 px-3 py-2 tl-foot">합계 {{ sheets.length }}명</td>
             <td class="sticky bottom-0 z-20 bg-slate-50 tl-foot" :colspan="visibleDays.length" />
-            <td class="sticky bottom-0 right-0 z-30 bg-slate-50 p-0 tl-foot tl-sum">
+            <td class="sticky bottom-0 z-20 bg-slate-50 p-0 tl-foot tl-sum min-[1200px]:right-0 min-[1200px]:z-30">
               <div class="flex w-56">
                 <span class="w-14 shrink-0 py-1.5 text-right leading-tight">{{ sum.days }}<span v-if="sum.plannedDays" class="block text-xs font-normal text-slate-500">+{{ sum.plannedDays }}</span></span>
                 <span class="w-[4.5rem] shrink-0 py-1.5 text-right leading-tight">{{ hmText(sum.minutes) }}<span v-if="sum.plannedDays" class="block text-xs font-normal text-slate-500">+{{ hmText(sum.plannedMinutes) }}</span></span>

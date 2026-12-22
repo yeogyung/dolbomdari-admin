@@ -2,7 +2,7 @@
   임금명세서 엑셀(.xlsx) — 기관 「급여명세서」 시트 한 장(2~29행)의 모양을 사람 수만큼 아래로 이어 붙이고 값을 넣는다.
   한 사람 = 한 장(장마다 쪽 나눔). 원본처럼 합계 칸은 수식으로 두어, 엑셀에서 금액을 고치면 합계가 따라 바뀐다.
 */
-import { hoursNum, type PersonSheet } from './calc'
+import { hoursText, type PersonSheet } from './calc'
 import { zipStore } from './hwpx'
 
 export interface PayslipInput {
@@ -26,8 +26,9 @@ type Val = string | number | { f: string; v: number }
 function valuesFor(p: PersonSheet, input: PayslipInput): Record<string, Val> {
   const pay = p.pay
   const wage = won(input.hourlyWage)
-  const hours = hoursNum(p.minutes + p.plannedMinutes)
-  const eduH = hoursNum(p.educationMinutes)
+  // 시간은 「73시간 25분」처럼 그대로 적는다 — 소수(73.42시간)로 줄이면 곱한 값이 금액과 어긋난다
+  const hours = hoursText(p.minutes + p.plannedMinutes)
+  const eduH = p.educationMinutes ? hoursText(p.educationMinutes) : ''
   return {
     F3: Number(input.month.slice(5)),
     A5: serial(input.payDate),
@@ -47,16 +48,16 @@ function valuesFor(p: PersonSheet, input: PayslipInput): Record<string, Val> {
     E16: { f: 'C15-E15', v: pay.net },
     A18: p.workedDays + p.plannedDays,
     // 원본 칸 서식이 정수 「0시간」이라 73.5 가 74 로 보인다 → 글자로 넣는다
-    C18: `${hours}시간`,
-    D18: `${eduH}시간`,
+    C18: hours,
+    D18: eduH || '0시간',
     E18: { f: 'E16', v: pay.net },
-    C21: `${hours}시간 * ${wage}원${p.plannedDays ? ` (근무 예정 ${p.plannedDays}일 포함)` : ''}`,
+    C21: `${hours} * ${wage}원${p.plannedDays ? ` (근무 예정 ${p.plannedDays}일 포함)` : ''}`,
     E21: { f: 'C11', v: pay.base },
     C22: pay.holiday ? '(주 소정 근로시간/40) * 8 * 시급' : '-',
     E22: { f: 'C12', v: pay.holiday },
     C23: pay.night ? '야간 근로시간 * 시급 * 0.5' : '-',
     E23: { f: 'C13', v: pay.night },
-    C24: eduH ? `${eduH}시간 * ${wage}원` : '-',
+    C24: eduH ? `${eduH} * ${wage}원` : '-',
     E24: { f: 'C14', v: pay.education },
   }
 }

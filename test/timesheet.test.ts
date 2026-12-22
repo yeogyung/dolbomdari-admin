@@ -263,3 +263,34 @@ describe('근무지마다 다른 기본값', () => {
     expect(withTeamNames([mk('a', '10:00'), mk('b', '10:00')]).map((p) => p.teamName)).toEqual(['', ''])
   })
 })
+
+describe('점검에서 나온 것(12/22)', () => {
+  const base = { ...rules, today: '2026-12-18' }
+  const recs = [rec('2026-12-17', '06:25', '10:30'), rec('2026-12-18', '06:25', '10:30')]
+  it('배정이 끝난 뒤의 날은 근무 예정으로 잡지 않는다', () => {
+    const open = buildPersonSheet({ directoryId: 'x', name: '가', records: recs, assignments: [{ weekdays: [1, 2, 3, 4, 5], from: null, to: null }] }, '2026-12', base)
+    const ended = buildPersonSheet({ directoryId: 'x', name: '가', records: recs, assignments: [{ weekdays: [1, 2, 3, 4, 5], from: '2026-12-01', to: '2026-12-22' }] }, '2026-12', base)
+    expect(open.plannedDays).toBe(8) // 12/21~24, 28~31 (25 성탄절 제외)
+    expect(ended.lines.filter((l) => l.kind === 'planned').map((l) => l.date)).toEqual(['2026-12-21', '2026-12-22'])
+  })
+  it('달 중간에 바뀐 배정은 합치지 않고 기간마다 따로 본다', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: recs, assignments: [{ weekdays: [1, 3, 5], from: '2026-12-01', to: '2026-12-24' }, { weekdays: [2, 4], from: '2026-12-25', to: null }] },
+      '2026-12',
+      base,
+    )
+    expect(s.lines.filter((l) => l.kind === 'planned').map((l) => l.date)).toEqual(['2026-12-21', '2026-12-23', '2026-12-29', '2026-12-31'])
+  })
+  it('토·일 배정이 있으면 마감 뒤 주말도 근무 예정', () => {
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: recs, assignments: [{ weekdays: [6], from: null, to: null }] }, '2026-12', base)
+    expect(s.lines.filter((l) => l.kind === 'planned').map((l) => l.date)).toEqual(['2026-12-19', '2026-12-26'])
+  })
+  it('설정에서 입력하다 만 「다른 시간」(빈 시각)은 무시한다', () => {
+    const half = { ...base, windows: [{ team: 'am' as const, from: '2026-12-01', start: '', end: '' }] }
+    expect(recognizeDay(rec('2026-12-18', '06:25', '10:31'), half).minutes).toBe(210)
+  })
+  it('공휴일의 빈 기록은 정리할 기록으로 세지 않는다', () => {
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: [rec('2026-12-24', '06:25', '10:30'), rec('2026-12-25', null, null)] }, '2026-12', { ...rules, cutoffDate: '2026-12-31', today: '2026-12-28' })
+    expect(s.issueCount).toBe(0)
+  })
+})

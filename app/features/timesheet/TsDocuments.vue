@@ -3,7 +3,7 @@
   MVP 전용 부품 — components/ 가 아니라 features/ 에 두어 전역 이름이 생기지 않는다(페이지에서 직접 불러 쓴다).
 -->
 <script setup lang="ts">
-import { hoursNum, hoursText, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet } from './calc'
+import { hoursText, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet } from './calc'
 
 const props = defineProps<{
   kind: 'timesheet' | 'payslip'
@@ -139,10 +139,10 @@ const content = (l: DayLine | undefined) =>
           <tbody>
             <tr><th colspan="3" class="sec">계산 방법</th></tr>
             <tr><th style="width: 26%">구분</th><th>산출식 또는 산출방법</th><th style="width: 20%">지급액</th></tr>
-            <tr><td>근무금액</td><td>{{ hoursNum(p.minutes + p.plannedMinutes) }}시간 × {{ wage }}원 (원 미만 절사)</td><td class="r">{{ won(p.pay.base) }}</td></tr>
+            <tr><td>근무금액</td><td>{{ hoursText(p.minutes + p.plannedMinutes) }} × {{ wage }}원 (원 미만 절사)</td><td class="r">{{ won(p.pay.base) }}</td></tr>
             <tr><td>노동절 수당</td><td>{{ p.pay.holiday ? '(주 소정 근로시간/40) × 8 × 시급' : '-' }}</td><td class="r">{{ won(p.pay.holiday) }}</td></tr>
             <tr><td>야간수당(오전 6시 이전)</td><td>{{ p.pay.night ? '야간 근로시간 × 시급 × 0.5' : '-' }}</td><td class="r">{{ won(p.pay.night) }}</td></tr>
-            <tr><td>교육 및 간담회 수당</td><td>{{ p.educationMinutes ? `${hoursNum(p.educationMinutes)}시간 × ${wage}원` : '-' }}</td><td class="r">{{ won(p.pay.education) }}</td></tr>
+            <tr><td>교육 및 간담회 수당</td><td>{{ p.educationMinutes ? `${hoursText(p.educationMinutes)} × ${wage}원` : '-' }}</td><td class="r">{{ won(p.pay.education) }}</td></tr>
           </tbody>
         </table>
         <p v-if="p.plannedDays" class="ts-note">※ {{ plannedAfter }} 다음 날부터 {{ p.plannedDays }}일은 근무 예정 기준입니다. 실제 근무와 다르면 다음 달에 정산합니다.</p>

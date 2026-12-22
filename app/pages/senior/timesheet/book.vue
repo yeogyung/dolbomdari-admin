@@ -48,6 +48,8 @@ const issueSummary = computed(() =>
     .map(([k, label]) => `${label} ${t.issueCounts[k]}`)
     .join(' · '),
 )
+/** 근무 요일 창의 요일 칸 — 월~금. 토·일은 그 요일에 근무가 있는 사람이 있을 때만 보인다 */
+const weekdayCols = computed(() => [1, 2, 3, 4, 5, ...[6, 0].filter((w) => t.sheets.some((p) => p.weekdays.includes(w)))])
 const FILTERS = [
   ['', '전체'],
   ['no_record', '기록 없음'],
@@ -236,7 +238,8 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       </div>
     </template>
     <p v-else-if="t.loading" class="py-16 text-center text-slate-500">불러오는 중</p>
-    <p v-else-if="t.loadedAt" class="border-y border-slate-300 py-16 text-center text-slate-500">이 달 출결 기록이 없습니다.</p>
+    <p v-else-if="t.loadedAt && t.notStarted" class="border-y border-slate-300 py-16 text-center text-slate-500">아직 시작하지 않은 달입니다. 그 달이 되면 출결 기록이 여기에 나옵니다.</p>
+    <p v-else-if="t.loadedAt && !t.error" class="border-y border-slate-300 py-16 text-center text-slate-500">이 달 출결 기록이 없습니다.</p>
   </div>
 
   <!-- 정리하기: 옆에서 열리는 목록 -->
@@ -338,10 +341,10 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           <summary class="cursor-pointer px-4 py-2.5 text-slate-700">생년월일, 수당, 공제 넣기</summary>
           <div class="grid grid-cols-4 gap-3 px-4 pb-4">
           <label :class="LABEL">생년월일
-            <input :value="t.ov(t.panelPerson.directoryId).birth ?? ''" placeholder="1950-01-01" :class="INPUT" @input="t.ov(t.panelPerson!.directoryId).birth = ($event.target as HTMLInputElement).value" />
+            <input :value="t.overrides[t.panelPerson.directoryId]?.birth ?? ''" placeholder="1950-01-01" :class="INPUT" @input="t.ov(t.panelPerson!.directoryId).birth = ($event.target as HTMLInputElement).value" />
           </label>
           <label v-for="f in t.MONEY_FIELDS" :key="f.key" :class="LABEL">{{ f.label }} ({{ f.unit }})
-            <input :value="t.ov(t.panelPerson.directoryId)[f.key] ?? ''" inputmode="numeric" :class="[INPUT, 'text-right tabular-nums']" @input="t.setNum(t.panelPerson!.directoryId, f.key, ($event.target as HTMLInputElement).value)" />
+            <input :value="t.overrides[t.panelPerson.directoryId]?.[f.key] ?? ''" inputmode="numeric" :class="[INPUT, 'text-right tabular-nums']" @input="t.setNum(t.panelPerson!.directoryId, f.key, ($event.target as HTMLInputElement).value)" />
           </label>
           </div>
         </details>
@@ -550,12 +553,12 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       <div class="mt-3 overflow-y-auto px-6">
         <table class="w-full">
           <thead class="sticky top-0 bg-white text-sm text-slate-500">
-            <tr class="border-b border-slate-200"><th class="py-2 text-left font-normal">이름</th><th v-for="w in [1, 2, 3, 4, 5]" :key="w" class="w-14 font-normal">{{ WEEKDAY_KO[w] }}</th></tr>
+            <tr class="border-b border-slate-200"><th class="py-2 text-left font-normal">이름</th><th v-for="w in weekdayCols" :key="w" class="w-14 font-normal">{{ WEEKDAY_KO[w] }}</th></tr>
           </thead>
           <tbody>
             <tr v-for="p in t.sheets" :key="p.directoryId" class="border-b border-slate-100">
               <td class="py-2 font-semibold text-slate-900">{{ p.name }} <span class="ml-1 text-sm font-normal text-slate-400">{{ p.teamName.replace('반', '') }}</span></td>
-              <td v-for="w in [1, 2, 3, 4, 5]" :key="w" class="text-center">
+              <td v-for="w in weekdayCols" :key="w" class="text-center">
                 <input type="checkbox" class="size-4" :checked="t.weekdayDraft[p.directoryId]?.includes(w)" :aria-label="`${p.name} ${WEEKDAY_KO[w]}`" @change="t.toggleDraft(p.directoryId, w)" />
               </td>
             </tr>
