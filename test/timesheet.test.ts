@@ -294,3 +294,13 @@ describe('점검에서 나온 것(12/22)', () => {
     expect(s.issueCount).toBe(0)
   })
 })
+
+describe('오늘 근무(끝나기 전)는 눌러서 출결을 넣을 수 있다', () => {
+  it('근무 예정으로 보이지만 기록 id 를 갖는다', () => {
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: [rec('2026-12-22', null, null)], weekdays: [2] }, '2026-12', { ...rules, today: '2026-12-22', nowMinutes: 8 * 60 })
+    const l = s.lines.find((x) => x.date === '2026-12-22')!
+    expect([l.kind, l.shiftId]).toEqual(['planned', '2026-12-22'])
+    // 아직 오지 않은 날은 id 가 없다
+    expect(s.lines.find((x) => x.date === '2026-12-29')!.shiftId).toBeNull() // 다음 화요일
+  })
+})

@@ -438,7 +438,8 @@ export function useTimesheetPage() {
     return i < 0 ? null : { index: i, total: issueQueue.value.length }
   })
   function openEditor(person: PersonSheet, line: DayLine) {
-    if (line.kind === 'planned') return openPlanned(person, line)
+    // 아직 오지 않은 날(기록 없음)은 근무 예정 창, 오늘 근무처럼 기록이 있는 날은 출결 고치기 창
+    if (line.kind === 'planned' && !line.shiftId) return openPlanned(person, line)
     if (!line.shiftId || line.date > todayStr()) return
     const opened = shiftById.value.get(line.shiftId)
     const st = opened?.attendance?.status
@@ -520,8 +521,11 @@ export function useTimesheetPage() {
       else editing.value = null
     } catch (e: any) {
       if (isAttendanceConflict(e)) {
-        editError.value = '다른 곳에서 먼저 고친 기록입니다. 새로 불러왔으니 다시 확인해 주세요.'
         await load({ keepSettings: true })
+        // 새로 읽은 기록으로 창을 다시 채운다 — 옛 내용과 옛 버전으로 계속 막히지 않게
+        const fresh = sheets.value.flatMap((p) => p.lines.map((l) => ({ p, l }))).find((x) => x.l.shiftId === cur.line.shiftId)
+        if (fresh) openEditor(fresh.p, fresh.l)
+        editError.value = '다른 곳에서 먼저 고친 기록입니다. 새로 불러온 내용을 확인하고 다시 저장해 주세요.'
       } else {
         editError.value = dboErrorMessage(e)
       }

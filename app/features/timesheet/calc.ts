@@ -361,6 +361,8 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   const pending = actual.filter((l) => stillToday(l, rules) && isWorkday(l.date))
   const pendingLines = pending.map((l) => ({
     ...plannedLine(l.date, l.team!, rules, l.planStart && l.planEnd ? { start: l.planStart, end: l.planEnd } : null),
+    // 오늘 근무는 기록(shift)이 이미 있다 — 근무 예정으로 보이더라도 눌러서 출결을 넣을 수 있게 id 를 남긴다
+    shiftId: l.shiftId,
     rawIn: l.rawIn,
     memo: l.memo,
   }))
