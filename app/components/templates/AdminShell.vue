@@ -40,9 +40,9 @@ watch(pcOnly, (v) => v && setHeader('PC에서 이용해 주세요'), { immediate
 </script>
 
 <template>
-  <div class="flex h-screen overflow-hidden bg-white">
+  <div class="fixed inset-0 flex overflow-hidden bg-white">
     <!-- 데스크톱 사이드바 -->
-    <div class="hidden lg:block">
+    <div class="hidden h-full shrink-0 lg:block">
       <AppSidebar />
     </div>
 
