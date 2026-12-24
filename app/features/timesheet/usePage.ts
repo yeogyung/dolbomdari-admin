@@ -108,7 +108,16 @@ export function useTimesheetPage() {
       activity.value = saved?.activity ?? null
       activitySpans.value = saved?.activitySpans ?? {}
     } catch {
+      // 저장값이 깨졌으면 전부 기본값으로 — 앞 근무지·달의 설정이 남아 새 열쇠로 저장되지 않게
+      const d = monthDefaults(month.value)
       overrides.value = {}
+      cutoffDate.value = d.cutoffDate
+      payDate.value = d.payDate
+      rules.value = defaultRules(month.value, d.cutoffDate, worksite.value?.name ?? '')
+      workContent.value = (worksite.value?.name ?? '').includes('청춘식당') ? { am: '오전조 근무', pm: '오후조 근무' } : { am: '', pm: '' }
+      orgNameOverride.value = ''
+      activity.value = null
+      activitySpans.value = {}
     } finally {
       nextTick(() => (restoring = false))
     }
@@ -229,6 +238,9 @@ export function useTimesheetPage() {
           }
           if (page * 100 >= res.total || !res.items.length) break
         }
+        // 배정은 있는데 근무 기록이 아직 없는 사람(마감 뒤에 시작)의 이름을 명부에서 읽는다
+        const seen = new Set(all.map((s) => s.directory_id))
+        if (Object.keys(periods).some((id) => !seen.has(id))) await loadRosterNames()
       } catch {
         /* 배정을 못 읽어도 화면은 뜬다 */
       }
@@ -286,6 +298,16 @@ export function useTimesheetPage() {
       p.records.push(toRecord(sh))
       byPerson.set(sh.directory_id, p)
     }
+    // 근무 기록은 매일 새로 생기므로, 배정이 「기록을 읽는 마지막 날」 뒤에 시작하는 사람은 아직 기록이 없다 → 배정으로 넣는다.
+    // 지난 날짜에 배정이 걸쳐 있는데 기록이 하나도 없는 사람은 넣지 않는다(근무가 잡히지 않은 배정 — 사정을 모른다)
+    const until = recordsUntil(r)
+    if (!notStarted.value)
+      for (const [id, ps] of Object.entries(assignedPeriods.value)) {
+        const name = rosterNames.value[id]
+        if (byPerson.has(id) || !name) continue
+        if (shifts.value.length && !ps.every((a) => a.from && a.from > until)) continue
+        byPerson.set(id, { name, records: [] })
+      }
     return withTeamNames([...byPerson.entries()]
       .map(([id, p]) => {
         const o = overrides.value[id] ?? {}
@@ -513,7 +535,8 @@ export function useTimesheetPage() {
         startedAt: working ? isoAt(cur.line.date, f.start) : null,
         endedAt: working ? isoAt(cur.line.date, f.end) : null,
         method: 'manual',
-        memo: f.memo.trim() || null,
+        // 이유를 안 쓰면 있던 메모를 그대로 둔다(빈 값을 보내면 지워진다)
+        memo: f.memo.trim() || shift?.attendance?.memo || null,
         expectedUpdatedAt: editVersion.value ?? (shift ? attendanceVersion(shift) : undefined),
       })
       const shiftId = cur.line.shiftId
@@ -715,12 +738,17 @@ export function useTimesheetPage() {
         // 이미 찍힌 출근·퇴근 시각은 지우지 않는다 — 빈 쪽만 예정 시각으로 채운다
         const had = shift?.attendance
         const keep = (iso: string | null | undefined) => (iso ? new Date(iso).toISOString() : null)
+        // 출근은 찍혔는데 그 시각이 예정 퇴근보다 늦으면, 퇴근을 예정 시각으로 채울 때 퇴근이 출근보다 앞선다 → 한꺼번에 처리하지 않는다
+        if (job.action === 'present' && had?.started_at && !had.ended_at && w) {
+          const endMin = Number(w.end.slice(0, 2)) * 60 + Number(w.end.slice(3, 5))
+          if (seoulMinutes(had.started_at) >= endMin) throw new Error('출근이 예정 퇴근보다 늦게 찍혀 있습니다. 그 칸을 직접 고쳐 주세요')
+        }
         await api.patchAttendance(r.line.shiftId, {
           status: job.action,
           startedAt: job.action === 'present' ? (keep(had?.started_at) ?? (w ? isoAt(r.line.date, w.start) : null)) : null,
           endedAt: job.action === 'present' ? (keep(had?.ended_at) ?? (w ? isoAt(r.line.date, w.end) : null)) : null,
           method: 'manual',
-          memo: null,
+          memo: had?.memo ?? null,
           expectedUpdatedAt: shift ? attendanceVersion(shift) : undefined,
         })
       } catch (e: any) {
@@ -853,7 +881,7 @@ export function useTimesheetPage() {
     activityOpen.value = true
     activityLoading.value = true
     try {
-      await loadRosterNames()
+      if (!Object.keys(rosterNames.value).length) await loadRosterNames()
     } catch {
       /* 명부를 못 읽으면 근무 기록이 있는 사람만 나온다 */
     } finally {

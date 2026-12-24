@@ -304,3 +304,38 @@ describe('오늘 근무(끝나기 전)는 눌러서 출결을 넣을 수 있다'
     expect(s.lines.find((x) => x.date === '2026-12-29')!.shiftId).toBeNull() // 다음 화요일
   })
 })
+
+describe('전체 점검(12/24)', () => {
+  const base = { ...rules, cutoffDate: '2026-12-18', today: '2026-12-21', holidays: ['2026-12-25'] }
+  it('달 중간에 배정 시간이 바뀌면, 아직 오지 않은 날은 그날 배정의 시간으로 잡는다', () => {
+    const s = buildPersonSheet(
+      {
+        directoryId: 'x',
+        name: '가',
+        records: [rec('2026-12-17', '06:25', '10:30'), rec('2026-12-18', '06:25', '10:30')],
+        assignments: [
+          { weekdays: [1, 2, 3, 4, 5], from: '2026-12-01', to: '2026-12-20', start: '06:30', end: '10:30' },
+          { weekdays: [1, 2, 3, 4, 5], from: '2026-12-21', to: null, start: '13:00', end: '15:00' },
+        ],
+      },
+      '2026-12',
+      base,
+    )
+    const l = s.lines.find((x) => x.date === '2026-12-21')!
+    expect([l.kind, l.inTime, l.outTime, l.minutes]).toEqual(['planned', '13:00', '15:00', 120])
+  })
+  it('배정이 마감 뒤에 시작하는 사람은 근무 기록이 없어도 근무 예정이 잡힌다', () => {
+    const s = buildPersonSheet(
+      { directoryId: 'x', name: '가', records: [], assignedWeekdays: [1, 2, 3, 4, 5], assignments: [{ weekdays: [1, 2, 3, 4, 5], from: '2026-12-28', to: null, start: '09:30', end: '10:30' }] },
+      '2026-12',
+      { ...base, windows: [] }, // 「근무표와 다른 시간」이 없는 근무지
+    )
+    expect(s.lines.map((l) => l.date)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'])
+    expect(s.plannedMinutes).toBe(240)
+  })
+  it('오늘이 공휴일이면 빈 기록을 근무 예정으로 잡지 않는다', () => {
+    const r = { ...rules, cutoffDate: '2026-12-31', today: '2026-12-25', nowMinutes: 7 * 60, holidays: ['2026-12-25'] }
+    const s = buildPersonSheet({ directoryId: 'x', name: '가', records: [rec('2026-12-24', '06:25', '10:30'), rec('2026-12-25', null, null)], weekdays: [1, 2, 3, 4, 5] }, '2026-12', r)
+    expect(s.lines.some((l) => l.date === '2026-12-25')).toBe(false)
+  })
+})

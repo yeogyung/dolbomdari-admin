@@ -237,14 +237,15 @@ export function plannedDays(
   team: Team,
   weekdays: number[],
   rules: TimesheetRules,
-  roster?: { start: string; end: string } | null,
+  /** 근무표 시간. 날짜마다 다를 수 있으면 함수로 준다(달 중간에 배정 시간이 바뀐 사람) */
+  roster?: { start: string; end: string } | null | ((date: string) => { start: string; end: string } | null),
   /** 그 날이 근무일인가(배정 기간까지 본다). 없으면 요일만 본다 */
   isWorkday: (date: string) => boolean = (d) => weekdays.includes(weekdayOf(d)),
 ): DayLine[] {
   // 공휴일은 뺀다. 토·일은 그 요일에 배정이 있을 때만 근무일이다(주말 근무 근무지)
   return datesOfMonth(month)
     .filter((d) => d > recordsUntil(rules) && isWorkday(d) && !rules.holidays.includes(d))
-    .map((date) => plannedLine(date, team, rules, roster))
+    .map((date) => plannedLine(date, team, rules, typeof roster === 'function' ? roster(date) : roster))
 }
 
 /** 오늘 근무가 아직 안 끝났는가 — 예정 퇴근 1시간 뒤까지는 기록이 비어도 문제로 보지 않는다 */
@@ -298,7 +299,8 @@ export interface PersonInput {
    * 근무표 배정(기간·요일). 있으면 아직 오지 않은 날의 근무 예정을 **배정 기간 안에서만** 잡는다 —
    * 배정이 달 중간에 끝났거나 바뀐 사람에게 끝난 뒤의 날까지 임금을 잡지 않게.
    */
-  assignments?: { weekdays: number[]; from: string | null; to: string | null }[]
+  /** 배정(근무표) — 기간·요일과 그 배정의 근무시간(start·end, HH:MM). 아직 오지 않은 날의 시간은 그날에 해당하는 배정의 시간을 쓴다 */
+  assignments?: { weekdays: number[]; from: string | null; to: string | null; start?: string; end?: string }[]
   /**
    * 「그날 근무 아님」으로 뺀 날(Deputy 의 Discard). DB 에 결석을 쓰지 않는다 — 근무 요일 추정이 넉넉해 생긴
    * 「기록 없음」이 원래 쉬는 날일 때 쓴다. 기록이 있는 날은 빼지 않는다(그건 출결을 고쳐야 한다)
@@ -350,7 +352,9 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
     .filter((r) => r.date.startsWith(month) && r.date <= recordsUntil(rules))
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => recognizeDay(r, rules))
-  const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : null
+  // 근무 기록이 아직 없는 사람(배정이 마감 뒤에 시작)은 배정 시간으로 반을 정한다
+  const firstTime = p.assignments?.find((a) => a.start)?.start
+  const team = p.records.length ? teamOf(p.records[0]!.plannedStart) : firstTime ? teamOf(firstTime) : null
   const weekdays = p.weekdays ?? p.assignedWeekdays ?? assignedWeekdays(p.records)
   // 화면에서 요일을 직접 정했으면 그 요일, 아니면 배정 기간 안의 배정 요일
   const isWorkday = (d: string) =>
@@ -358,7 +362,8 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
       ? weekdays.includes(weekdayOf(d))
       : p.assignments.some((a) => (!a.from || a.from <= d) && (!a.to || d <= a.to) && a.weekdays.includes(weekdayOf(d)))
   // 오늘 근무가 끝나기 전이면 빈 기록·퇴근 전 기록을 「근무 예정」으로 둔다(찍힌 출근 시각은 그대로 보여 준다)
-  const pending = actual.filter((l) => stillToday(l, rules) && isWorkday(l.date))
+  // 공휴일은 근무 예정으로 잡지 않는다(아직 오지 않은 날과 같은 기준)
+  const pending = actual.filter((l) => stillToday(l, rules) && isWorkday(l.date) && !rules.holidays.includes(l.date))
   const pendingLines = pending.map((l) => ({
     ...plannedLine(l.date, l.team!, rules, l.planStart && l.planEnd ? { start: l.planStart, end: l.planEnd } : null),
     // 오늘 근무는 기록(shift)이 이미 있다 — 근무 예정으로 보이더라도 눌러서 출결을 넣을 수 있게 id 를 남긴다
@@ -368,7 +373,12 @@ export function buildPersonSheet(p: PersonInput, month: string, rules: Timesheet
   }))
   // 아직 오지 않은 날의 시간은 근무표 시간 — 이 사람의 가장 최근 근무에 배정된 시간을 쓴다
   const latest = [...p.records].sort((a, b) => a.date.localeCompare(b.date)).at(-1)
-  const roster = latest ? { start: latest.plannedStart.slice(0, 5), end: latest.plannedEnd.slice(0, 5) } : null
+  const lastRoster = latest ? { start: latest.plannedStart.slice(0, 5), end: latest.plannedEnd.slice(0, 5) } : null
+  // 그날에 해당하는 배정에 시간이 있으면 그 시간(달 중간에 시간이 바뀐 배정), 없으면 가장 최근 근무의 시간
+  const roster = (d: string) => {
+    const a = p.assignments?.find((x) => x.start && x.end && (!x.from || x.from <= d) && (!x.to || d <= x.to) && x.weekdays.includes(weekdayOf(d)))
+    return a ? { start: a.start!, end: a.end! } : lastRoster
+  }
   const planned = [...pendingLines, ...(team ? plannedDays(month, team, weekdays, rules, roster, isWorkday) : [])]
     .filter((l) => !(p.offDates ?? []).includes(l.date))
     .map((l) => {
