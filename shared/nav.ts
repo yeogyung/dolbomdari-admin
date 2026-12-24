@@ -160,7 +160,9 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
  * 공지(QA 2026-11-07 MGR-01)는 작성·보낸 공지 상세, FAQ(MGR-05)는 목록·상세(읽기)·등록 — 앱과 같은 API·권한이다.
  */
 // 개인별 월 급여는 아래 개인 급여 상세(`/senior/hr/payroll/person`)까지 연다
-const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/holidays', '/senior/notices', '/senior/faqs', HR_PAYROLL_PATH]
+// 출근부(`/senior/timesheet`, 2026-12-21 시범) — 메뉴에는 없고 주소로만 연다. 읽기·고치기는 출퇴근 기록과 같은 API 라 서버가 맡은 근무지로 좁힌다
+const TIMESHEET_PATH = '/senior/timesheet'
+const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/holidays', '/senior/notices', '/senior/faqs', HR_PAYROLL_PATH, TIMESHEET_PATH]
 
 /**
  * 담당자에게 **그 주소 하나만** 연 화면 — 맡은 근무지 대시보드·월별 리포트(QA 2026-11-07 MGR-03 · MGR-04, 결정 D4).
