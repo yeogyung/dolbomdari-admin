@@ -79,11 +79,41 @@ export function december2026(siteName: string): ActivityDay[] {
   ].sort((a, b) => a.date.localeCompare(b.date))
 }
 
-/** 한 사람의 활동일지. lastDate 가 있으면 그 뒤 날은 빈 줄로 두고 시간에서 뺀다 */
-export function buildActivitySheet(person: { directoryId: string; name: string }, plan: ActivityPlan, lastDate?: string): ActivitySheet {
+/** 달 중간에 시작하거나 그만둔 사람의 활동 기간(빈 값 = 제한 없음) */
+export interface ActivitySpan {
+  from?: string
+  to?: string
+}
+
+/** 시간표에서 고쳐야 인쇄할 수 있는 것 — 빈 날짜, 다른 달 날짜, 겹친 날짜, 거꾸로 된 시각 */
+export function planProblems(plan: ActivityPlan, month: string): string[] {
+  const out: string[] = []
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
+  if (plan.days.some((d) => !d.date)) out.push('날짜가 비어 있는 줄이 있습니다.')
+  const other = plan.days.filter((d) => d.date && !d.date.startsWith(month))
+  if (other.length) out.push(`${other.map((d) => md(d.date)).join(', ')}은 이 달 날짜가 아닙니다.`)
+  const seen = new Set<string>()
+  const dup = new Set<string>()
+  for (const d of plan.days) if (d.date) (seen.has(d.date) ? dup : seen).add(d.date)
+  if (dup.size) out.push(`${[...dup].sort().map(md).join(', ')}이 두 번 들어가 있습니다.`)
+  const bad = plan.days.filter((d) => d.date && !dayMinutes(d))
+  if (bad.length) out.push(`${bad.map((d) => md(d.date)).join(', ')}의 시작·종료 시각을 확인해 주세요.`)
+  return out
+}
+
+/** 담당자 서명 칸에 적을 이름 — 「사회복지사 홍길동」「홍길동 주임」에서 직함을 뺀다 */
+export function signerName(manager: string): string {
+  const words = manager.trim().split(/\s+/).filter(Boolean)
+  const names = words.filter((w) => !/(복지사|주임|팀장|과장|대리|선생님|담당자?|매니저)$/.test(w))
+  return (names.length ? names : words).join(' ')
+}
+
+/** 한 사람의 활동일지. 활동 기간(span) 밖의 날은 빈 줄로 두고 시간에서 뺀다 */
+export function buildActivitySheet(person: { directoryId: string; name: string }, plan: ActivityPlan, span?: ActivitySpan | string): ActivitySheet {
+  const sp: ActivitySpan = typeof span === 'string' ? { to: span } : (span ?? {})
   const days = [...plan.days].filter((d) => d.date).sort((a, b) => a.date.localeCompare(b.date))
   const rows: ActivityRow[] = days.map((d, i) => {
-    const gone = !!lastDate && d.date > lastDate
+    const gone = (!!sp.to && d.date > sp.to) || (!!sp.from && d.date < sp.from)
     return gone
       ? { no: i + 1, date: '', start: '', end: '', minutes: 0, content: '', place: '', label: '' }
       : {

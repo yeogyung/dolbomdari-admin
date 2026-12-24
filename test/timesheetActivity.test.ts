@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildActivitySheet, dayMinutes, december2026, defaultActivityDays, hoursLabel, planMinutes, type ActivityPlan } from '../app/features/timesheet/activityLog'
+import { buildActivitySheet, dayMinutes, december2026, defaultActivityDays, hoursLabel, planMinutes, planProblems, signerName, type ActivityPlan } from '../app/features/timesheet/activityLog'
 
 const plan = (days = december2026('연희노인복지관')): ActivityPlan => ({ days, content: '도시락 배달', place: '재가대상 가정', client: '', manager: '', managerTel: '' })
 
@@ -30,6 +30,29 @@ describe('활동일지(공익활동)', () => {
     expect(s.rows).toHaveLength(20)
     expect(s.rows.filter((r) => r.date)).toHaveLength(14)
     expect(s.rows[14]).toMatchObject({ no: 15, date: '', minutes: 0 })
+  })
+  it('달 중간에 시작한 사람은 그 앞 줄을 비운다', () => {
+    const s = buildActivitySheet({ directoryId: 'a', name: '가' }, plan(), { from: '2026-12-16' })
+    expect(s.rows.filter((r) => r.date).map((r) => r.date)[0]).toBe('2026-12-16')
+    expect(s.minutes).toBe(9 * 60)
+    expect(s.rows[0]).toMatchObject({ no: 1, date: '' })
+  })
+  it('인쇄 전에 막는 것 — 빈 날짜·다른 달·겹친 날짜·거꾸로 된 시각', () => {
+    expect(planProblems(plan(), '2026-12')).toEqual([])
+    const bad = plan([
+      { date: '', start: '09:30', end: '10:30' },
+      { date: '2027-01-04', start: '09:30', end: '10:30' },
+      { date: '2026-12-01', start: '09:30', end: '10:30' },
+      { date: '2026-12-01', start: '09:30', end: '10:30' },
+      { date: '2026-12-02', start: '11:00', end: '09:00' },
+    ])
+    expect(planProblems(bad, '2026-12')).toHaveLength(4)
+  })
+  it('담당자 서명 이름은 직함을 뺀다', () => {
+    expect(signerName('사회복지사 홍길동')).toBe('홍길동')
+    expect(signerName('홍길동 주임')).toBe('홍길동')
+    expect(signerName('홍길동')).toBe('홍길동')
+    expect(signerName('')).toBe('')
   })
   it('기본 시간표는 평일(공휴일 제외)에 근무표 시간', () => {
     const days = defaultActivityDays('2026-12', ['2026-12-25'], { start: '09:30', end: '10:30' })

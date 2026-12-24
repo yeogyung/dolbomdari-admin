@@ -4,7 +4,7 @@
 -->
 <script setup lang="ts">
 import { WEEKDAY_KO, weekdayOf } from './calc'
-import { ACTIVITY_ROWS, hoursLabel, type ActivityPlan, type ActivitySheet } from './activityLog'
+import { ACTIVITY_ROWS, hoursLabel, signerName, type ActivityPlan, type ActivitySheet } from './activityLog'
 
 const props = defineProps<{
   sheets: ActivitySheet[]
@@ -80,7 +80,7 @@ const rowHeight = (p: ActivitySheet) => `${Math.floor((27 * ACTIVITY_ROWS) / Mat
       <div class="al-confirm">
         <p>※ 활동 내역이 사실과 틀림없음을 확인하였으며,<br />&nbsp;&nbsp;&nbsp;추후 보조금 부정수급으로 인한 제재 등의 조치에 동의합니다. <span class="al-box" /></p>
         <table>
-          <tbody><tr><th>담당자<br />서명</th><td>{{ plan.manager.replace(/^\S*사\s+/, '') }}</td></tr></tbody>
+          <tbody><tr><th>담당자<br />서명</th><td>{{ signerName(plan.manager) }}</td></tr></tbody>
         </table>
       </div>
     </article>

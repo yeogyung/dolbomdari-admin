@@ -4,7 +4,7 @@
   한 사람 = 한 쪽. 표 네 개: 참여자 정보 / 날짜별 활동 / 안전사고 / 확인 문구와 담당자 서명.
 */
 import { WEEKDAY_KO, weekdayOf } from './calc'
-import { ACTIVITY_ROWS, hoursLabel, type ActivityPlan, type ActivitySheet } from './activityLog'
+import { ACTIVITY_ROWS, hoursLabel, signerName, type ActivityPlan, type ActivitySheet } from './activityLog'
 import { zipStore } from './hwpx'
 
 export interface ActivityHwpxInput {
@@ -175,7 +175,7 @@ function page(input: ActivityHwpxInput, p: ActivitySheet, n: number, secRun: str
       cells: [
         [{ text: ['※ 활동 내역이 사실과 틀림없음을 확인하였으며,', '   추후 보조금 부정수급으로 인한 제재 등의 조치에 동의합니다. □'], w: W_SIGN[0], ch: CH.small, bf: BF.none, left: true }, 0],
         [{ text: ['담당자', '서명'], w: W_SIGN[1] }, 1],
-        [{ text: plan.manager.replace(/^\S*사\s+/, '').split('').join(' '), w: W_SIGN[2], ch: CH.meta }, 2],
+        [{ text: signerName(plan.manager).split('').join(' '), w: W_SIGN[2], ch: CH.meta }, 2],
       ],
     },
   ])

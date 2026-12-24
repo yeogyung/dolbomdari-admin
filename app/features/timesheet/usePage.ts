@@ -30,7 +30,7 @@ import {
 import { buildTimesheetHwpx } from '~/features/timesheet/hwpx'
 import { buildPayslipXlsx } from '~/features/timesheet/xlsx'
 import { buildActivityHwpx } from '~/features/timesheet/activityHwpx'
-import { buildActivitySheet, december2026, defaultActivityDays, type ActivityPlan } from '~/features/timesheet/activityLog'
+import { buildActivitySheet, december2026, defaultActivityDays, type ActivityPlan, type ActivitySpan } from '~/features/timesheet/activityLog'
 import type { AttendanceChange } from '~/types/dbo'
 
 export interface Override {
@@ -79,9 +79,9 @@ export function useTimesheetPage() {
 
   // ── 사람별 손 입력(이 브라우저에만) ──────────────────────
   const overrides = ref<Record<string, Override>>({})
-  /** 활동일지 시간표(공익활동) — 열어 본 적이 없으면 null. 사람별 「마지막 활동일」은 activityEnds */
+  /** 활동일지 시간표(공익활동) — 열어 본 적이 없으면 null. 달 중간에 시작·그만둔 사람의 기간은 activitySpans(손으로 고친 것만) */
   const activity = ref<ActivityPlan | null>(null)
-  const activityEnds = ref<Record<string, string>>({})
+  const activitySpans = ref<Record<string, ActivitySpan>>({})
   const storageKey = computed(() => `timesheet:${worksiteId.value}:${month.value}`)
   let restoring = false
   function restore() {
@@ -106,7 +106,7 @@ export function useTimesheetPage() {
       workContent.value = sw && (isCheongchun || !oldDefault) ? sw : isCheongchun ? { am: '오전조 근무', pm: '오후조 근무' } : { am: '', pm: '' }
       orgNameOverride.value = saved?.orgName ?? ''
       activity.value = saved?.activity ?? null
-      activityEnds.value = saved?.activityEnds ?? {}
+      activitySpans.value = saved?.activitySpans ?? {}
     } catch {
       overrides.value = {}
     } finally {
@@ -120,7 +120,7 @@ export function useTimesheetPage() {
       JSON.stringify({
         overrides: overrides.value,
         activity: activity.value ?? undefined,
-        activityEnds: activityEnds.value,
+        activitySpans: activitySpans.value,
         // 오늘·지금 시각은 저장하지 않는다(가져온 설정에 옛 날짜가 남아 계산이 틀어지지 않게)
         rules: { ...rules.value, today: undefined, nowMinutes: undefined },
         workContent: workContent.value,
@@ -130,7 +130,7 @@ export function useTimesheetPage() {
       }),
     )
   }
-  watch([overrides, rules, workContent, payDate, cutoffDate, orgNameOverride, activity, activityEnds], persist, { deep: true })
+  watch([overrides, rules, workContent, payDate, cutoffDate, orgNameOverride, activity, activitySpans], persist, { deep: true })
   const ov = (id: string) => (overrides.value[id] ??= {})
 
   // ── 불러오기(바꾸면 자동) ─────────────────────────────────
@@ -160,7 +160,7 @@ export function useTimesheetPage() {
   }
   /** 사람별 배정 요일(근무표) */
   const assigned = ref<Record<string, number[]>>({})
-  const assignedPeriods = ref<Record<string, { weekdays: number[]; from: string | null; to: string | null }[]>>({})
+  const assignedPeriods = ref<Record<string, { weekdays: number[]; from: string | null; to: string | null; start: string; end: string }[]>>({})
   /** 아직 시작하지 않은 달(1일이 오늘보다 뒤) — 읽을 기록이 없다 */
   const notStarted = ref(false)
   const loading = ref(false)
@@ -205,18 +205,17 @@ export function useTimesheetPage() {
       const until = recordsUntil(rules.value)
       const to = until < last ? until : last
       notStarted.value = to < `${month.value}-01`
-      if (notStarted.value) {
-        if (my === seq) loadedAt.value = new Intl.DateTimeFormat('ko-KR', { timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date())
-        return
-      }
-      for (let page = 1; ; page++) {
-        const res = await api.listAttendance({ page, size: 100, from: `${month.value}-01`, to, worksiteId: worksiteId.value })
-        all.push(...res.items)
-        if (all.length >= res.total || !res.items.length) break
+      if (!notStarted.value) {
+        for (let page = 1; ; page++) {
+          const res = await api.listAttendance({ page, size: 100, from: `${month.value}-01`, to, worksiteId: worksiteId.value })
+          all.push(...res.items)
+          if (all.length >= res.total || !res.items.length) break
+        }
       }
       // 근무 요일은 근무표 배정을 따른다(배정 요일: ISO 1=월 … 7=일 → 0=일 … 6=토). 못 읽으면 근무가 잡힌 날에서 구한다
+      // 아직 시작하지 않은 달에도 읽는다 — 다음 달 활동일지를 미리 뽑을 때 배정된 사람이 필요하다
       const byPerson: Record<string, number[]> = {}
-      const periods: Record<string, { weekdays: number[]; from: string | null; to: string | null }[]> = {}
+      const periods: Record<string, { weekdays: number[]; from: string | null; to: string | null; start: string; end: string }[]> = {}
       try {
         for (let page = 1; ; page++) {
           const res = await api.listAssignments({ page, size: 100, worksiteId: worksiteId.value })
@@ -226,7 +225,7 @@ export function useTimesheetPage() {
             const wds = a.weekdays.map((w) => w % 7)
             byPerson[a.directory_id] = [...new Set([...(byPerson[a.directory_id] ?? []), ...wds])].sort()
             // 배정 기간을 함께 둔다 — 달 중간에 끝나거나 바뀐 배정은 그 기간 안에서만 근무 예정을 잡는다
-            ;(periods[a.directory_id] ??= []).push({ weekdays: wds, from: a.period_start, to: a.period_end })
+            ;(periods[a.directory_id] ??= []).push({ weekdays: wds, from: a.period_start, to: a.period_end, start: a.start_time.slice(0, 5), end: a.end_time.slice(0, 5) })
           }
           if (page * 100 >= res.total || !res.items.length) break
         }
@@ -813,13 +812,12 @@ export function useTimesheetPage() {
   }
   // ── 활동일지(공익활동) — 출퇴근 기록이 아니라 이 달 시간표로 채운다 ──
   const activityOpen = ref(false)
-  /** 근무표에 가장 많이 잡힌 시간(없으면 09:30~10:30) */
+  /** 근무표에 가장 많이 잡힌 시간. 근무 기록이 아직 없는 달은 배정 시간(없으면 09:30~10:30) */
   function rosterTime() {
     const count = new Map<string, number>()
-    for (const s of shifts.value) {
-      const k = `${s.planned_start.slice(0, 5)}~${s.planned_end.slice(0, 5)}`
-      count.set(k, (count.get(k) ?? 0) + 1)
-    }
+    const add = (k: string) => count.set(k, (count.get(k) ?? 0) + 1)
+    for (const s of shifts.value) add(`${s.planned_start.slice(0, 5)}~${s.planned_end.slice(0, 5)}`)
+    if (!count.size) for (const ps of Object.values(assignedPeriods.value)) for (const a of ps) add(`${a.start}~${a.end}`)
     const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
     const [start, end] = (top ?? '09:30~10:30').split('~') as [string, string]
     return { start, end }
@@ -836,27 +834,83 @@ export function useTimesheetPage() {
       managerTel: keep?.managerTel ?? '',
     }
   }
-  function openActivity() {
-    activity.value ??= freshActivity()
+  /** 이 근무지에 배정된 사람의 이름(명부) — 근무 기록이 아직 없는 사람·달에도 활동일지를 뽑을 수 있게 */
+  const rosterNames = ref<Record<string, string>>({})
+  const activityLoading = ref(false)
+  async function loadRosterNames() {
+    const site = worksiteId.value
+    const names: Record<string, string> = {}
+    for (let page = 1; ; page++) {
+      const res = await api.listDirectory({ role: 'senior', status: 'active', worksiteId: site, page, size: 100, sort: 'name' })
+      for (const d of res.items) names[d.id] = d.name
+      if (page * 100 >= res.total || !res.items.length) break
+    }
+    if (site === worksiteId.value) rosterNames.value = names
+  }
+  async function openActivity() {
+    // 지난 달 계획·이름을 그대로 가져오면 틀리므로, 같은 근무지의 앞 달 담당자·활동내용만 이어받는다
+    activity.value ??= freshActivity(previousActivity())
     activityOpen.value = true
+    activityLoading.value = true
+    try {
+      await loadRosterNames()
+    } catch {
+      /* 명부를 못 읽으면 근무 기록이 있는 사람만 나온다 */
+    } finally {
+      activityLoading.value = false
+    }
+  }
+  /** 같은 근무지의 바로 앞 달에 넣어 둔 활동내용·담당자(이 브라우저) */
+  function previousActivity(): ActivityPlan | null {
+    try {
+      const [y, m] = month.value.split('-').map(Number) as [number, number]
+      const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+      return JSON.parse(localStorage.getItem(`timesheet:${worksiteId.value}:${prev}`) ?? 'null')?.activity ?? null
+    } catch {
+      return null
+    }
   }
   function resetActivityDays() {
     if (activity.value) activity.value = freshActivity(activity.value)
   }
-  /** 배정이 이 달 안에 끝난 사람은 그날을 마지막 활동일로 본다(시간표 창에서 고칠 수 있다) */
-  function activityEndOf(id: string): string {
-    if (id in activityEnds.value) return activityEnds.value[id] ?? ''
+  watch(worksiteId, () => (rosterNames.value = {}))
+  /**
+   * 활동일지에 나올 사람 — 근무 기록이 있는 달은 출근부와 같은 사람(근무가 잡힌 사람).
+   * 아직 시작하지 않은 달은 근무 기록이 없으므로, 그 달에 배정된 사람(명부에서 활동 중인 사람)으로 미리 뽑는다.
+   */
+  const activityPeople = computed(() => {
+    const out = new Map(sheets.value.map((p) => [p.directoryId, p.name]))
+    if (!out.size) for (const id of Object.keys(assignedPeriods.value)) if (rosterNames.value[id]) out.set(id, rosterNames.value[id]!)
+    return [...out.entries()].map(([directoryId, name]) => ({ directoryId, name })).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  })
+  /**
+   * 활동 기간 — 손으로 정한 값이 먼저. 없으면 배정이 이 달 안에서 끝나는 경우 그 종료일을 마지막 활동일로 본다.
+   * 배정 시작일은 자동으로 쓰지 않는다: 근무표를 앱에 올린 날일 뿐 활동을 시작한 날이 아닐 수 있다(12월은 다수가 12/3).
+   */
+  function activitySpanOf(id: string): ActivitySpan {
     const ps = assignedPeriods.value[id] ?? []
-    if (!ps.length || ps.some((a) => !a.to)) return ''
-    const to = ps.map((a) => a.to!).sort().at(-1)!
-    return to.startsWith(month.value) ? to : ''
+    const auto: ActivitySpan = {}
+    if (ps.length && ps.every((a) => a.to)) {
+      const to = ps.map((a) => a.to!).sort().at(-1)!
+      if (to.startsWith(month.value)) auto.to = to
+    }
+    const mine = activitySpans.value[id]
+    return mine ? { from: mine.from ?? auto.from, to: mine.to ?? auto.to } : auto
   }
-  const activitySheets = computed(() => (activity.value ? sheets.value.map((p) => buildActivitySheet(p, activity.value!, activityEndOf(p.directoryId) || undefined)) : []))
-  const activityPrint = ref<string[] | null>(null)
-  const activityTargets = computed(() => (activityPrint.value ? activitySheets.value.filter((p) => activityPrint.value!.includes(p.directoryId)) : activitySheets.value))
+  function setActivitySpan(id: string, key: 'from' | 'to', v: string) {
+    // 빈 값('')도 적어 둔다 — 「제한 없음」으로 고친 것이라 배정 날짜로 되돌아가지 않게
+    activitySpans.value[id] = { ...activitySpans.value[id], [key]: v }
+  }
+  const activitySheets = computed(() => {
+    const plan = activity.value
+    if (!plan) return []
+    return activityPeople.value.map((p) => {
+      const sp = activitySpanOf(p.directoryId)
+      return buildActivitySheet(p, plan, { from: sp.from || undefined, to: sp.to || undefined })
+    })
+  })
   async function printActivity() {
     activityOpen.value = false
-    activityPrint.value = null
     printKind.value = 'activity'
     await nextTick()
     window.print()
@@ -1123,13 +1177,15 @@ export function useTimesheetPage() {
     exportPayslipXlsx,
     exportLedger,
     activity,
-    activityEnds,
+    activitySpans,
     activityOpen,
+    activityLoading,
     openActivity,
     resetActivityDays,
-    activityEndOf,
+    activityPeople,
+    activitySpanOf,
+    setActivitySpan,
     activitySheets,
-    activityTargets,
     printActivity,
     exportActivityHwpx,
   }
