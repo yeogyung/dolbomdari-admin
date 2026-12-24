@@ -11,6 +11,8 @@ import { useTimesheetPage } from '~/features/timesheet/usePage'
 import TsLedger from '~/features/timesheet/TsLedger.vue'
 import TsEditDialog from '~/features/timesheet/TsEditDialog.vue'
 import TsDocuments from '~/features/timesheet/TsDocuments.vue'
+import TsActivityLog from '~/features/timesheet/TsActivityLog.vue'
+import { dayMinutes, hoursLabel, planMinutes } from '~/features/timesheet/activityLog'
 import TsPersonDrawer from '~/features/timesheet/TsPersonDrawer.vue'
 
 useAdminHeader().setHeader('출근부')
@@ -63,7 +65,22 @@ const MENU = computed(() => [
   { label: '임금명세서', how: '인쇄', run: () => t.doPrint('payslip') },
   { label: '임금명세서', how: '엑셀 파일', run: () => t.exportPayslipXlsx() },
   { label: '임금지급대장', how: '엑셀 파일', run: () => t.exportLedger() },
+  { label: '활동일지', how: '인쇄·한글 파일', run: () => t.openActivity() },
 ])
+const md2 = (d: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${'일월화수목금토'[new Date(`${d}T00:00:00`).getDay()]})` : '')
+function addActivityDay() {
+  const days = t.activity!.days
+  const last = [...days].sort((a, b) => a.date.localeCompare(b.date)).at(-1)
+  days.push({ date: '', start: last?.start ?? '09:30', end: last?.end ?? '10:30' })
+}
+/** 달 중간에 그만둔 사람 — 마지막 활동일이 잡힌 사람만 줄로 보여 준다 */
+const activityLeavers = computed(() => t.sheets.filter((p) => t.activityEndOf(p.directoryId)))
+const leaverPick = ref('')
+function addLeaver() {
+  if (!leaverPick.value) return
+  t.activityEnds[leaverPick.value] = [...t.activity!.days].map((d) => d.date).filter(Boolean).sort().at(-1) ?? ''
+  leaverPick.value = ''
+}
 function pick(run: () => void) {
   menuOpen.value = false
   run()
@@ -402,6 +419,76 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     </section>
   </div>
 
+  <!-- 활동일지 시간표 — 이 달 날짜별 활동시간을 정하고 인쇄한다 -->
+  <div v-if="t.activityOpen && t.activity" :class="OVERLAY" @click.self="t.activityOpen = false">
+    <section :class="[DIALOG, 'flex max-h-full w-[760px] flex-col']" role="dialog" aria-modal="true" aria-label="활동일지">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">활동일지 · {{ t.sheets.length }}명</h2>
+          <p class="mt-1 text-sm text-slate-600">출퇴근 기록이 아니라 아래 시간표대로 모든 사람에게 같은 내용이 들어갑니다.</p>
+        </div>
+        <button type="button" class="grid size-8 place-items-center text-lg text-slate-400 hover:text-slate-900" aria-label="닫기" @click="t.activityOpen = false">✕</button>
+      </div>
+      <div class="mt-4 flex-1 space-y-5 overflow-y-auto pr-1">
+        <div class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          <label class="block">활동내용<input v-model="t.activity.content" placeholder="도시락 배달" :class="[INPUT, 'mt-1 w-full']" /></label>
+          <label class="block">활동장소<input v-model="t.activity.place" placeholder="재가대상 가정" :class="[INPUT, 'mt-1 w-full']" /></label>
+          <label class="block">수요처 담당자<input v-model="t.activity.client" placeholder="이름과 직함" :class="[INPUT, 'mt-1 w-full']" /></label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="block">담당자<input v-model="t.activity.manager" placeholder="사회복지사 이름" :class="[INPUT, 'mt-1 w-full']" /></label>
+            <label class="block">연락처<input v-model="t.activity.managerTel" :class="[INPUT, 'mt-1 w-full']" /></label>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-baseline justify-between">
+            <h3 class="font-semibold text-slate-900">이 달 시간표 <span class="ml-1 font-normal tabular-nums text-slate-600">{{ t.activity.days.length }}일 · {{ hoursLabel(planMinutes(t.activity)) }}시간</span></h3>
+            <button type="button" class="text-sm text-slate-500 hover:text-blue-700 hover:underline" @click="t.resetActivityDays">처음 값으로</button>
+          </div>
+          <table class="mt-2 w-full text-sm tabular-nums">
+            <thead class="text-left text-slate-500">
+              <tr class="border-b border-slate-200"><th class="py-2 font-normal">날짜</th><th class="font-normal">시작</th><th class="font-normal">종료</th><th class="font-normal">시간</th><th class="font-normal">교육·행사 이름 (배달이 아닌 날만)</th><th /></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(d, i) in t.activity.days" :key="i" class="border-b border-slate-100">
+                <td class="py-1.5"><input v-model="d.date" type="date" :min="`${t.month}-01`" :max="`${t.month}-31`" :class="[INPUT, 'h-9 w-40']" /></td>
+                <td><input v-model="d.start" type="time" :class="[INPUT, 'h-9']" /></td>
+                <td><input v-model="d.end" type="time" :class="[INPUT, 'h-9']" /></td>
+                <td class="w-12">{{ hoursLabel(dayMinutes(d)) }}</td>
+                <td><input v-model="d.label" placeholder="" :class="[INPUT, 'h-9 w-full']" /></td>
+                <td class="w-8 text-right"><button type="button" class="text-slate-400 hover:text-rose-700" :aria-label="`${md2(d.date)} 빼기`" @click="t.activity.days.splice(i, 1)">✕</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <button type="button" class="mt-2 text-sm text-blue-700 hover:underline" @click="addActivityDay">날짜 추가</button>
+        </div>
+
+        <div>
+          <h3 class="font-semibold text-slate-900">달 중간에 그만둔 사람</h3>
+          <p class="mt-1 text-sm text-slate-600">마지막 활동일 뒤의 줄은 비우고 시간에서 뺍니다.</p>
+          <div v-for="p in activityLeavers" :key="p.directoryId" class="mt-2 flex items-center gap-3 text-sm">
+            <span class="w-24 font-medium text-slate-900">{{ p.name }}</span>
+            <input :value="t.activityEndOf(p.directoryId)" type="date" :min="`${t.month}-01`" :max="`${t.month}-31`" :class="[INPUT, 'h-9 w-40']" @input="t.activityEnds[p.directoryId] = ($event.target as HTMLInputElement).value" />
+            <span class="text-slate-500">까지 활동</span>
+            <button type="button" class="text-slate-500 hover:text-blue-700 hover:underline" @click="t.activityEnds[p.directoryId] = ''">끝까지 활동으로</button>
+          </div>
+          <div class="mt-2 flex items-center gap-2 text-sm">
+            <select v-model="leaverPick" :class="[INPUT, 'h-9 w-44']" aria-label="그만둔 사람 고르기">
+              <option value="">사람 고르기</option>
+              <option v-for="p in t.sheets.filter((x) => !t.activityEndOf(x.directoryId))" :key="p.directoryId" :value="p.directoryId">{{ p.name }}</option>
+            </select>
+            <button type="button" :class="[BTN, 'h-9']" :disabled="!leaverPick" @click="addLeaver">추가</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" :class="BTN" @click="t.activityOpen = false">닫기</button>
+        <button type="button" :class="BTN" :disabled="!t.sheets.length || !t.activity.days.length || t.hwpxBusy" @click="t.exportActivityHwpx">한글 파일</button>
+        <button type="button" :class="BTN_PRIMARY" :disabled="!t.sheets.length || !t.activity.days.length" @click="t.printActivity">인쇄</button>
+      </div>
+    </section>
+  </div>
+
   <!-- 출력 전에 알려 줄 것 -->
   <div v-if="t.precheck" :class="OVERLAY" @click.self="t.precheck = null">
     <section :class="[DIALOG, 'w-[440px]']" role="dialog" aria-modal="true" aria-label="인쇄 전 확인">
@@ -612,8 +699,17 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
 
   <!-- 인쇄 영역 -->
   <div id="ts-print" class="hidden print:block">
+    <TsActivityLog
+      v-if="t.printKind === 'activity' && t.activity"
+      :sheets="t.activityTargets"
+      :month="t.month"
+      :org-name="t.orgName"
+      :site-name="t.worksite?.name ?? ''"
+      :plan="t.activity"
+    />
     <TsDocuments
-      :kind="t.printKind"
+      v-else
+      :kind="t.printKind === 'payslip' ? 'payslip' : 'timesheet'"
       :sheets="t.printTargets"
       :month="t.month"
       :org-name="t.orgName"

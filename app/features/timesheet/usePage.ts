@@ -29,6 +29,8 @@ import {
 } from '~/features/timesheet/calc'
 import { buildTimesheetHwpx } from '~/features/timesheet/hwpx'
 import { buildPayslipXlsx } from '~/features/timesheet/xlsx'
+import { buildActivityHwpx } from '~/features/timesheet/activityHwpx'
+import { buildActivitySheet, december2026, defaultActivityDays, type ActivityPlan } from '~/features/timesheet/activityLog'
 import type { AttendanceChange } from '~/types/dbo'
 
 export interface Override {
@@ -77,6 +79,9 @@ export function useTimesheetPage() {
 
   // ── 사람별 손 입력(이 브라우저에만) ──────────────────────
   const overrides = ref<Record<string, Override>>({})
+  /** 활동일지 시간표(공익활동) — 열어 본 적이 없으면 null. 사람별 「마지막 활동일」은 activityEnds */
+  const activity = ref<ActivityPlan | null>(null)
+  const activityEnds = ref<Record<string, string>>({})
   const storageKey = computed(() => `timesheet:${worksiteId.value}:${month.value}`)
   let restoring = false
   function restore() {
@@ -100,6 +105,8 @@ export function useTimesheetPage() {
       const oldDefault = sw?.am === '오전조 근무' && sw?.pm === '오후조 근무'
       workContent.value = sw && (isCheongchun || !oldDefault) ? sw : isCheongchun ? { am: '오전조 근무', pm: '오후조 근무' } : { am: '', pm: '' }
       orgNameOverride.value = saved?.orgName ?? ''
+      activity.value = saved?.activity ?? null
+      activityEnds.value = saved?.activityEnds ?? {}
     } catch {
       overrides.value = {}
     } finally {
@@ -112,6 +119,8 @@ export function useTimesheetPage() {
       storageKey.value,
       JSON.stringify({
         overrides: overrides.value,
+        activity: activity.value ?? undefined,
+        activityEnds: activityEnds.value,
         // 오늘·지금 시각은 저장하지 않는다(가져온 설정에 옛 날짜가 남아 계산이 틀어지지 않게)
         rules: { ...rules.value, today: undefined, nowMinutes: undefined },
         workContent: workContent.value,
@@ -121,7 +130,7 @@ export function useTimesheetPage() {
       }),
     )
   }
-  watch([overrides, rules, workContent, payDate, cutoffDate, orgNameOverride], persist, { deep: true })
+  watch([overrides, rules, workContent, payDate, cutoffDate, orgNameOverride, activity, activityEnds], persist, { deep: true })
   const ov = (id: string) => (overrides.value[id] ??= {})
 
   // ── 불러오기(바꾸면 자동) ─────────────────────────────────
@@ -778,7 +787,7 @@ export function useTimesheetPage() {
   const focused = computed(() => sheets.value.find((p) => p.directoryId === focusId.value) ?? sheets.value[0] ?? null)
   const births = computed(() => Object.fromEntries(Object.entries(overrides.value).map(([id, o]) => [id, o.birth])))
   const printTargets = ref<PersonSheet[]>([])
-  const printKind = ref<'timesheet' | 'payslip'>('timesheet')
+  const printKind = ref<'timesheet' | 'payslip' | 'activity'>('timesheet')
   /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
   const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
   const precheckNotes = computed(() => {
@@ -802,6 +811,57 @@ export function useTimesheetPage() {
     await nextTick()
     window.print()
   }
+  // ── 활동일지(공익활동) — 출퇴근 기록이 아니라 이 달 시간표로 채운다 ──
+  const activityOpen = ref(false)
+  /** 근무표에 가장 많이 잡힌 시간(없으면 09:30~10:30) */
+  function rosterTime() {
+    const count = new Map<string, number>()
+    for (const s of shifts.value) {
+      const k = `${s.planned_start.slice(0, 5)}~${s.planned_end.slice(0, 5)}`
+      count.set(k, (count.get(k) ?? 0) + 1)
+    }
+    const top = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+    const [start, end] = (top ?? '09:30~10:30').split('~') as [string, string]
+    return { start, end }
+  }
+  function freshActivity(keep?: ActivityPlan | null): ActivityPlan {
+    const site = worksite.value?.name ?? ''
+    const preset = month.value === '2026-12' && orgName.value.includes('찾아가는도시락')
+    return {
+      days: preset ? december2026(site) : defaultActivityDays(month.value, rules.value.holidays, rosterTime()),
+      content: keep?.content ?? (preset ? '도시락 배달' : ''),
+      place: keep?.place ?? (preset ? '재가대상 가정' : ''),
+      client: keep?.client ?? '',
+      manager: keep?.manager ?? '',
+      managerTel: keep?.managerTel ?? '',
+    }
+  }
+  function openActivity() {
+    activity.value ??= freshActivity()
+    activityOpen.value = true
+  }
+  function resetActivityDays() {
+    if (activity.value) activity.value = freshActivity(activity.value)
+  }
+  /** 배정이 이 달 안에 끝난 사람은 그날을 마지막 활동일로 본다(시간표 창에서 고칠 수 있다) */
+  function activityEndOf(id: string): string {
+    if (id in activityEnds.value) return activityEnds.value[id] ?? ''
+    const ps = assignedPeriods.value[id] ?? []
+    if (!ps.length || ps.some((a) => !a.to)) return ''
+    const to = ps.map((a) => a.to!).sort().at(-1)!
+    return to.startsWith(month.value) ? to : ''
+  }
+  const activitySheets = computed(() => (activity.value ? sheets.value.map((p) => buildActivitySheet(p, activity.value!, activityEndOf(p.directoryId) || undefined)) : []))
+  const activityPrint = ref<string[] | null>(null)
+  const activityTargets = computed(() => (activityPrint.value ? activitySheets.value.filter((p) => activityPrint.value!.includes(p.directoryId)) : activitySheets.value))
+  async function printActivity() {
+    activityOpen.value = false
+    activityPrint.value = null
+    printKind.value = 'activity'
+    await nextTick()
+    window.print()
+  }
+
   function toggleWeekday(p: PersonSheet, w: number) {
     const cur = new Set(ov(p.directoryId).weekdays ?? p.weekdays)
     cur.has(w) ? cur.delete(w) : cur.add(w)
@@ -841,6 +901,20 @@ export function useTimesheetPage() {
         plannedAfter: plannedAfter.value,
       })
       saveBytes(bytes, 'application/hwp+zip', `${Number(month.value.slice(5))}월 출근부_${orgName.value}${only ? `_${only.name}` : ''}.hwpx`)
+    } catch (e) {
+      toast.add({ title: '한글 파일을 만들지 못했습니다', description: e instanceof Error ? e.message : String(e), color: 'error' })
+    } finally {
+      hwpxBusy.value = false
+    }
+  }
+
+  /** 활동일지 한글 파일 — 시간표 창에서 정한 내용 그대로 1인 1쪽 */
+  async function exportActivityHwpx() {
+    if (!activity.value) return
+    hwpxBusy.value = true
+    try {
+      const bytes = await buildActivityHwpx({ sheets: activitySheets.value, month: month.value, orgName: orgName.value, siteName: worksite.value?.name ?? '', plan: activity.value })
+      saveBytes(bytes, 'application/hwp+zip', `${Number(month.value.slice(5))}월 활동일지_${worksite.value?.name ?? orgName.value}.hwpx`)
     } catch (e) {
       toast.add({ title: '한글 파일을 만들지 못했습니다', description: e instanceof Error ? e.message : String(e), color: 'error' })
     } finally {
@@ -1048,5 +1122,15 @@ export function useTimesheetPage() {
     payslipBusy,
     exportPayslipXlsx,
     exportLedger,
+    activity,
+    activityEnds,
+    activityOpen,
+    openActivity,
+    resetActivityDays,
+    activityEndOf,
+    activitySheets,
+    activityTargets,
+    printActivity,
+    exportActivityHwpx,
   }
 }
