@@ -172,6 +172,8 @@ export function useTimesheetPage() {
   const assignedPeriods = ref<Record<string, { weekdays: number[]; from: string | null; to: string | null; start: string; end: string }[]>>({})
   /** 아직 시작하지 않은 달(1일이 오늘보다 뒤) — 읽을 기록이 없다 */
   const notStarted = ref(false)
+  /** 이 근무지에 배정된 사람의 이름(명부) — 근무 기록이 아직 없는 사람도 표와 활동일지에 넣을 수 있게 */
+  const rosterNames = ref<Record<string, string>>({})
   const loading = ref(false)
   const error = ref('')
   const loadedAt = ref('')
@@ -862,8 +864,6 @@ export function useTimesheetPage() {
       managerTel: keep?.managerTel ?? '',
     }
   }
-  /** 이 근무지에 배정된 사람의 이름(명부) — 근무 기록이 아직 없는 사람·달에도 활동일지를 뽑을 수 있게 */
-  const rosterNames = ref<Record<string, string>>({})
   const activityLoading = ref(false)
   async function loadRosterNames() {
     const site = worksiteId.value
