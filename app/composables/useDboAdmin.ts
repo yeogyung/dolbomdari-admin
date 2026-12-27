@@ -258,8 +258,8 @@ export function useDboAdmin() {
     deleteAssignment: (id: string) => req<{ ok: true }>(`/assignments/${id}`, { method: 'DELETE' }),
 
     /* 근무표(QA SHIFT-03·05·07·08) — 근무지 하나 × 기간(최대 42일). 담당자는 맡은 곳을 고치고, 수요처는 자기 곳을 읽기만 한다 */
-    roster: (worksiteId: string, from: string, to: string) =>
-      req<Roster>('/roster', { query: { worksiteId, from, to } }),
+    roster: (worksiteId: string, from: string, to: string, options?: { includePlanned: '1' }) =>
+      req<Roster>('/roster', { query: { worksiteId, from, to, ...options } }),
     /** 그날만 쉼·다른 시간(결정 D32). 시니어에게 알림이 간다(결정 D33) */
     setAssignmentDay: (
       id: string,
