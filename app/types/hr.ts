@@ -50,7 +50,7 @@ export type HrOutcome = 'worked' | 'left_early' | 'absent' | 'rescheduled' | 'su
 
 /**
  * 근무 한 건의 출결 확인 상태(`dbo_hr_internal.shift_states`).
- * 바로 쓰는 상태 5개(reviewed·auto·auto_staff·rescheduled·suspended)와 확인이 필요한 상태 10개
+ * 바로 쓰는 상태 5개(reviewed·auto·auto_staff·rescheduled·suspended)와 확인이 필요한 상태 12개
  */
 export type HrShiftState =
   | 'reviewed'
@@ -67,6 +67,10 @@ export type HrShiftState =
   | 'multiple'
   | 'marked_absent'
   | 'stale'
+  /** 배정 끝보다 30분 이상 이른 퇴근(서버 2026-12-27) */
+  | 'early_leave'
+  /** 배정 시간과 겹치지 않는 기록(서버 2026-12-27) */
+  | 'off_schedule'
   | 'future'
 
 /** 가장 나중 대조(`attendance_days.latestReview`) — 시각은 'HH:MM:SS' */
@@ -77,6 +81,8 @@ export interface HrDayReview {
   actualEnd: string | null
   breakMinutes: number
   workedMinutes: number
+  /** 인정시간을 30분 단위로 조정한 행의 조정 전 분. 시각으로 보완한 행은 null, 옛 서버면 없다 */
+  adjustedFromMinutes?: number | null
   reason: string
   evidenceRef: string
   reviewedBy: string
@@ -103,6 +109,8 @@ export interface HrDay {
   hrState: HrShiftState
   /** 인정 분. 확인이 필요하면 null */
   minutes: number | null
+  /** 예정 근무시간 − 무급 휴게(분). 2026-12-01 앞 근무는 null, 옛 서버면 없다 */
+  plannedMinutes?: number | null
   /** 본인 QR 원본 기록(담당이 고치기 전 첫 기록) */
   selfRecord: { startedAt: string | null; endedAt: string | null } | null
   latestReview: HrDayReview | null

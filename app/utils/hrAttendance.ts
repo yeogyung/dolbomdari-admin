@@ -25,6 +25,8 @@ export const HR_STATE_LABELS: Record<HrShiftState, string> = {
   multiple: '하루 여러 근무',
   marked_absent: '결석 표시',
   stale: '원본 변경됨',
+  early_leave: '조퇴 확인',
+  off_schedule: '배정 시간 밖 기록',
   future: '예정',
 }
 
@@ -101,10 +103,11 @@ export function reviewDefault(day: HrDay): ReviewForm {
   if (day.hrState === 'rescheduled') return { outcome: 'rescheduled', actualStart: '', actualEnd: '', breakMinutes: 0, ...empty }
   if (day.hrState === 'suspended') return { outcome: 'suspended', actualStart: '', actualEnd: '', breakMinutes: 0, ...empty }
   const review = day.latestReview
-  if (review && (review.outcome === 'worked' || review.outcome === 'left_early')) {
+  // 인정시간만 조정한 행은 실제 시각이 없다 — 빈 시각을 채우지 않고 아래 본인 기록에서 고른다
+  if (review?.actualStart && (review.outcome === 'worked' || review.outcome === 'left_early')) {
     return {
       outcome: review.outcome,
-      actualStart: review.actualStart?.slice(0, 5) ?? '',
+      actualStart: review.actualStart.slice(0, 5),
       actualEnd: review.actualEnd?.slice(0, 5) ?? '',
       breakMinutes: review.breakMinutes,
       ...empty,
