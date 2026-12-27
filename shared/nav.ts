@@ -74,6 +74,9 @@ export const ROSTER_PATH = '/senior/roster'
  */
 export const HR_PAYROLL_PATH = '/senior/hr/payroll'
 
+/** 출근부 — master·담당자만. 서버가 맡은 근무지로 좁히고 수요처는 막는다. 화면은 아래 주소(`/book`)라 이 주소로 메뉴 강조가 걸린다 */
+export const TIMESHEET_PATH = '/senior/timesheet'
+
 // 시니어 출퇴근·채팅 앱 — dbo-admin API 연동
 const seniorApp: AppNav = {
   key: 'senior',
@@ -89,6 +92,7 @@ const seniorApp: AppNav = {
         { label: '근무지·수요처', icon: 'i-lucide-building-2', to: '/senior/worksites' },
         { label: '근무표', icon: 'i-lucide-calendar-days', to: ROSTER_PATH },
         { label: '출퇴근 기록', icon: 'i-lucide-clock', to: '/senior/attendance' },
+        { label: '출근부', icon: 'i-lucide-table-2', to: TIMESHEET_PATH },
         { label: '조정 요청', icon: 'i-lucide-clipboard-check', to: ATTENDANCE_REQUESTS_PATH },
         { label: '휴무 관리', icon: 'i-lucide-calendar-off', to: '/senior/holidays' },
         { label: '리포트', icon: 'i-lucide-chart-column', to: '/senior/reports' },
@@ -160,8 +164,6 @@ export function getApps(role: NavRole = 'master'): AppNav[] {
  * 공지(QA 2026-11-07 MGR-01)는 작성·보낸 공지 상세, FAQ(MGR-05)는 목록·상세(읽기)·등록 — 앱과 같은 API·권한이다.
  */
 // 개인별 월 급여는 아래 개인 급여 상세(`/senior/hr/payroll/person`)까지 연다
-// 출근부(`/senior/timesheet`, 2026-12-21 시범) — 메뉴에는 없고 주소로만 연다. 읽기·고치기는 출퇴근 기록과 같은 API 라 서버가 맡은 근무지로 좁힌다
-const TIMESHEET_PATH = '/senior/timesheet'
 const MANAGER_PATHS = ['/senior/attendance', ATTENDANCE_REQUESTS_PATH, '/senior/holidays', '/senior/notices', '/senior/faqs', HR_PAYROLL_PATH, TIMESHEET_PATH]
 
 /**
