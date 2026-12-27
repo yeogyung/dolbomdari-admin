@@ -3,14 +3,13 @@
   hwpx 는 XML 파일 몇 개를 zip 으로 묶은 것이라 브라우저에서 바로 만든다(압축 없이 묶기만 해도 한글이 연다).
   한 사람 = 한 쪽(날짜 20줄). 20줄을 넘으면 같은 사람 쪽이 하나 더 붙는다.
 */
-import { hoursText, type DayLine, type PersonSheet } from './calc'
+import { docLines, docTimeText, hoursText, type DayLine, type PersonSheet } from './calc'
 
 export interface HwpxInput {
   sheets: PersonSheet[]
   month: string // YYYY-MM
   orgName: string
   workContent: { am: string; pm: string }
-  plannedAfter: string // 이 날 다음부터 근무 예정
 }
 
 const BASE_ROWS = 20 // 기관 서식의 줄 수
@@ -90,13 +89,6 @@ function shrinkDataRows(x: string, n: number): string {
 /** 근무 결과 칸은 좁다 — 「52시간 30분」은 두 줄이 되므로 「52시간30분」으로 붙여 쓴다 */
 const hoursCompact = (min: number) => hoursText(min).replace(' ', '')
 
-function timeText(l: DayLine): string {
-  if (l.kind === 'absent') return '/'
-  if (l.kind === 'excused') return '인정 결석'
-  if (l.kind === 'unknown') return '확인 필요'
-  return `${l.inTime}~${l.outTime}` // 아직 오지 않은 날도 시간만 적는다(「(예정)」을 붙이지 않는다)
-}
-
 /** 한 쪽(문단 하나 = 제목 + 표)을 채운다 */
 function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine[], pageIdx: number, pageCount: number, rows: number): string {
   let x = growRows(page, rows).replace('<hp:t>( 9 )</hp:t>', `<hp:t>( ${Number(input.month.slice(5))} )</hp:t>`)
@@ -108,7 +100,7 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   lines.forEach((l, i) => {
     const r = FIRST_ROW + i
     x = setCell(x, r, 1, md(l.date))
-    x = setCell(x, r, 2, timeText(l))
+    x = setCell(x, r, 2, docTimeText(l))
     const work = l.kind === 'worked' || l.kind === 'planned'
     x = setCell(x, r, 3, work ? (l.team === 'am' ? input.workContent.am : input.workContent.pm) : '')
   })
@@ -117,7 +109,7 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   const notes = [team, pageCount > 1 ? `${pageIdx + 1}/${pageCount}쪽` : '']
   // 비고는 한 줄에 들어가야 한다 — 두 줄이 되면 표가 길어져 아래 기관 로고가 다음 쪽으로 밀린다
   x = setCell(x, 23 + extra, 2, notes.filter(Boolean).join(' · '))
-  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays}일/${hoursCompact(p.minutes)}` : '')
+  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays + p.plannedDays}일/${hoursCompact(p.minutes + p.plannedMinutes)}` : '')
   x = setCell(x, 25 + extra, 3, last ? `${p.absentDays}일` : '')
   return x
 }
@@ -148,9 +140,9 @@ export function buildTimesheetSection(section: string, input: HwpxInput): string
   const out: string[] = []
   let n = 0
   for (const p of input.sheets) {
-    const rows = Math.min(MAX_ROWS, Math.max(BASE_ROWS, p.lines.length))
+    const rows = Math.min(MAX_ROWS, Math.max(BASE_ROWS, docLines(p).length))
     const chunks: DayLine[][] = []
-    for (let i = 0; i < Math.max(p.lines.length, 1); i += rows) chunks.push(p.lines.slice(i, i + rows))
+    for (let i = 0; i < Math.max(docLines(p).length, 1); i += rows) chunks.push(docLines(p).slice(i, i + rows))
     chunks.forEach((lines, pi) => {
       let x = fillPage(n === 0 ? page : pageNoSec, input, p, lines, pi, chunks.length, rows)
       x = x.replace(/(<hp:tbl id=")(\d+)/, (_m, a, id) => `${a}${Number(id) + n}`)

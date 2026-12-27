@@ -5,7 +5,8 @@
 <script setup lang="ts">
 import type { AttendanceChange } from '~/types/dbo'
 import { describeChange } from '~/utils/attendanceState'
-import { hmText, ISSUE_LABELS, WEEKDAY_KO, weekdayOf, weekdaysText, type DayLine, type PersonSheet } from './calc'
+import { fmtStamp } from '~/utils/dbo'
+import { docTimeText, hmText, isEarly, isLate, ISSUE_LABELS, problemsOf, signed, WEEKDAY_KO, weekdayOf, weekdaysText, type DayLine, type PersonSheet } from './calc'
 
 const props = defineProps<{
   person: PersonSheet
@@ -23,6 +24,7 @@ function toggle(d: string) {
   next.has(d) ? next.delete(d) : next.add(d)
   open.value = next
 }
+const keyOf = (l: DayLine) => l.shiftId ?? `${l.date} ${l.planStart}`
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
 const wd = (d: string) => WEEKDAY_KO[weekdayOf(d)]
 const won = (n: number) => n.toLocaleString('ko-KR')
@@ -31,13 +33,29 @@ function stateOf(l: DayLine): { text: string; cls: string } {
   if (l.kind === 'planned') return { text: '근무 예정', cls: 'text-slate-400' }
   if (l.kind === 'absent') return { text: '결석', cls: 'text-slate-600' }
   if (l.kind === 'excused') return { text: '인정 결석', cls: 'text-slate-600' }
-  const issues = l.issues.filter((i) => i !== 'edited')
+  if (l.kind === 'moved') return { text: '다른 날로 옮김', cls: 'text-slate-600' }
+  if (l.kind === 'suspended') return { text: '출근 중단', cls: 'text-slate-600' }
+  if (l.kind === 'pending') return { text: l.rawIn ? '근무 중' : '오늘 기록 없음', cls: 'text-slate-500' }
+  const issues = problemsOf(l)
   if (issues.length) return { text: issues.map((i) => ISSUE_LABELS[i]).join(', '), cls: 'font-semibold text-rose-700' }
-  if (l.lateBy > 10) return { text: `지각 ${l.lateBy}분`, cls: 'text-amber-700' }
-  if (l.earlyBy > 10) return { text: `조퇴 ${l.earlyBy}분`, cls: 'text-amber-700' }
+  if (isLate(l)) return { text: `지각 ${l.lateBy}분`, cls: 'text-amber-700' }
+  if (isEarly(l)) return { text: `조퇴 ${l.earlyBy}분`, cls: 'text-amber-700' }
   return { text: '', cls: '' }
 }
 const historyOf = (l: DayLine) => (l.shiftId && props.changes ? (props.changes.get(l.shiftId) ?? []) : [])
+/** 인정시간을 조정·보완한 가장 나중 기록 한 줄. 출퇴근 시각을 고친 이력과 따로 쌓인다 */
+function reviewText(l: DayLine): string | null {
+  const r = l.review
+  if (!r) return null
+  const what =
+    r.adjustedFromMinutes != null
+      ? r.adjustedFromMinutes === r.workedMinutes
+        ? `예정 시간대로 인정 ${hmText(r.workedMinutes)}`
+        : `인정시간 ${hmText(r.adjustedFromMinutes)} → ${hmText(r.workedMinutes)}`
+      : `출결 확인에서 보완 ${hmText(r.workedMinutes)}`
+  return `${fmtStamp(r.reviewedAt)} · ${what} · 사유: ${r.reason}`
+}
+const historyCount = (l: DayLine) => historyOf(l).length + (l.review ? 1 : 0)
 
 function onKey(e: KeyboardEvent) {
   // 위에 다른 창(고치기 등)이 떠 있으면 그 창만 닫히게 서랍은 그대로 둔다
@@ -57,8 +75,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <h2 class="text-xl font-bold text-slate-900">{{ person.name }}</h2>
             <p class="mt-0.5 text-sm text-slate-500">
               <template v-if="person.teamName">{{ person.teamName }} · </template>{{ weekdaysText(person.weekdays) }} ·
-              {{ person.workedDays }}일<template v-if="person.plannedDays"> + 예정 {{ person.plannedDays }}일</template> ·
-              {{ hmText(person.minutes + person.plannedMinutes) }} · {{ won(person.pay.gross) }}원
+              {{ person.workedDays + person.plannedDays }}일 ·
+              {{ hmText(person.minutes + person.plannedMinutes) }} · {{ won(person.pay.gross) }}원<template v-if="person.plannedDays"> · 근무 예정 {{ person.plannedDays }}일 포함</template>
             </p>
           </div>
           <button type="button" class="grid size-8 place-items-center text-lg text-slate-400 hover:text-slate-900" aria-label="닫기" @click="emit('close')">✕</button>
@@ -95,7 +113,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </tr>
           </thead>
           <tbody>
-            <template v-for="l in person.lines" :key="l.date">
+            <template v-for="l in person.lines" :key="keyOf(l)">
               <tr
                 class="border-b border-slate-100"
                 :class="[l.kind === 'planned' ? 'text-slate-400' : 'text-slate-800', canEdit(l) ? 'cursor-pointer hover:bg-slate-50' : '']"
@@ -103,18 +121,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               >
                 <td class="whitespace-nowrap py-2.5 pl-6">{{ md(l.date) }} <span class="text-slate-400">{{ wd(l.date) }}</span></td>
                 <td class="px-3 text-slate-500">{{ l.rawIn || l.rawOut ? `${l.rawIn ?? ''}~${l.rawOut ?? ''}` : '' }}</td>
-                <td class="px-3">{{ l.kind === 'absent' ? '/' : l.inTime && (l.kind === 'worked' || l.kind === 'planned') ? `${l.inTime}~${l.outTime}` : '' }}</td>
-                <td class="px-3 text-right">{{ l.kind === 'worked' || l.kind === 'planned' ? hmText(l.minutes) : '' }}</td>
+                <td class="px-3">{{ l.kind === 'unknown' || l.kind === 'moved' ? '' : docTimeText(l) }}</td>
+                <td class="px-3 text-right">{{ l.kind === 'worked' || l.kind === 'planned' ? hmText(l.minutes) : '' }}<span v-if="l.adjusted" class="ml-1 font-semibold text-blue-700">{{ signed(l.adjusted) }}</span></td>
                 <td class="pl-4"><span :class="stateOf(l).cls">{{ stateOf(l).text }}</span><span v-if="l.memo && l.kind !== 'planned'" class="text-slate-500">{{ stateOf(l).text ? ' · ' : '' }}{{ l.memo }}</span></td>
                 <td class="whitespace-nowrap pr-6 text-right">
-                  <button v-if="historyOf(l).length" type="button" class="text-slate-500 hover:text-blue-700 hover:underline" :aria-expanded="open.has(l.date)" @click.stop="toggle(l.date)">
-                    고친 내역 {{ historyOf(l).length }}
+                  <button v-if="historyCount(l)" type="button" class="text-slate-500 hover:text-blue-700 hover:underline" :aria-expanded="open.has(keyOf(l))" @click.stop="toggle(keyOf(l))">
+                    고친 내역 {{ historyCount(l) }}
                   </button>
                 </td>
               </tr>
-              <tr v-if="open.has(l.date)" class="border-b border-slate-100 bg-slate-50">
+              <tr v-if="open.has(keyOf(l))" class="border-b border-slate-100 bg-slate-50">
                 <td colspan="6" class="px-6 py-2">
                   <ul class="space-y-1 text-slate-600">
+                    <li v-if="reviewText(l)">{{ reviewText(l) }}</li>
                     <li v-for="c in historyOf(l)" :key="c.id">
                       {{ describeChange(c).when }} · {{ describeChange(c).who }} · {{ describeChange(c).what }}
                       <template v-if="describeChange(c).memo"> · 사유: {{ describeChange(c).memo }}</template>
