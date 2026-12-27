@@ -3,7 +3,7 @@
   MVP 전용 부품 — components/ 가 아니라 features/ 에 두어 전역 이름이 생기지 않는다(페이지에서 직접 불러 쓴다).
 -->
 <script setup lang="ts">
-import { hoursText, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet } from './calc'
+import { docLines, docTimeText, hoursText, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet } from './calc'
 
 const props = defineProps<{
   kind: 'timesheet' | 'payslip'
@@ -12,7 +12,6 @@ const props = defineProps<{
   orgName: string
   hourlyWage: number
   workContent: { am: string; pm: string }
-  plannedAfter: string
   payDate: string
   births: Record<string, string | undefined>
 }>()
@@ -20,7 +19,7 @@ const props = defineProps<{
 /** 서식은 20줄. 평일이 20일을 넘는 달(22~23일)은 줄 높이를 줄여 한 장에 넣는다. 25줄을 넘으면 다음 장으로 */
 const BASE_ROWS = 20
 const MAX_ROWS = 25
-const rowsOf = (p: PersonSheet) => Math.min(MAX_ROWS, Math.max(BASE_ROWS, p.lines.length))
+const rowsOf = (p: PersonSheet) => Math.min(MAX_ROWS, Math.max(BASE_ROWS, docLines(p).length))
 const rowHeight = (p: PersonSheet) => `${Math.floor((24 * BASE_ROWS) / rowsOf(p))}pt`
 const monthNum = computed(() => Number(props.month.slice(5)))
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAY_KO[weekdayOf(d)]})`
@@ -28,16 +27,11 @@ const won = (n: number) => (n ? n.toLocaleString('ko-KR') : '-')
 const payDateText = computed(() => `${props.payDate}(${WEEKDAY_KO[weekdayOf(props.payDate)]})`)
 const wage = computed(() => props.hourlyWage.toLocaleString('ko-KR'))
 
-function timeText(l: DayLine) {
-  if (l.kind === 'absent') return '/'
-  if (l.kind === 'excused') return '인정 결석'
-  if (l.kind === 'unknown') return '확인 필요'
-  return `${l.inTime}~${l.outTime}`
-}
 function pagesOf(p: PersonSheet) {
   const pages: DayLine[][] = []
   const n = rowsOf(p)
-  for (let i = 0; i < Math.max(p.lines.length, 1); i += n) pages.push(p.lines.slice(i, i + n))
+  const lines = docLines(p)
+  for (let i = 0; i < Math.max(lines.length, 1); i += n) pages.push(lines.slice(i, i + n))
   return pages
 }
 const content = (l: DayLine | undefined) =>
@@ -75,7 +69,7 @@ const content = (l: DayLine | undefined) =>
                 <td>{{ pi * rowsOf(p) + i }}</td>
                 <td>{{ pg[i - 1] ? md(pg[i - 1]!.date) : '/' }}</td>
                 <td>
-                  <template v-if="pg[i - 1]">{{ timeText(pg[i - 1]!) }}</template>
+                  <template v-if="pg[i - 1]">{{ docTimeText(pg[i - 1]!) }}</template>
                 </td>
                 <td>{{ content(pg[i - 1]) }}</td>
                 <td class="sign">{{ pg[i - 1]?.kind === 'planned' ? '근무 후 서명' : '' }}</td>
@@ -87,14 +81,14 @@ const content = (l: DayLine | undefined) =>
             <tbody>
               <tr>
                 <td rowspan="2" style="width: 12%">근무<br />결과</td>
-                <td class="l">출근(시간)　<b>{{ p.workedDays }}일 / {{ hoursText(p.minutes) }}</b><template v-if="p.plannedDays">　· 예정 {{ p.plannedDays }}일 / {{ hoursText(p.plannedMinutes) }}</template></td>
+                <td class="l">출근(시간)　<b>{{ p.workedDays + p.plannedDays }}일 / {{ hoursText(p.minutes + p.plannedMinutes) }}</b><template v-if="p.plannedDays">　(예정 {{ p.plannedDays }}일 / {{ hoursText(p.plannedMinutes) }} 포함)</template></td>
                 <td rowspan="2" style="width: 28%" class="l">담당자 :</td>
               </tr>
               <tr><td class="l">결근　{{ p.absentDays }}일</td></tr>
             </tbody>
           </table>
           <p class="ts-note">
-            ※ 참여자는 매 근무 시 자필 서명(또는 지장), 담당자는 주 1회 이상 확인 서명. 지각·조퇴는 실제 시각, 결근은 「/」.
+            ※ 참여자는 매 근무 시 자필 서명(또는 지장), 담당자는 주 1회 이상 확인 서명. 시간은 예정 근무시간이며 「±30분」은 담당자가 확인해 조정한 시간, 결근은 「/」.
             <template v-if="p.plannedDays">회색 줄은 아직 오지 않은 근무일이며 근무한 날 서명합니다.</template>
           </p>
         </article>
@@ -139,13 +133,13 @@ const content = (l: DayLine | undefined) =>
           <tbody>
             <tr><th colspan="3" class="sec">계산 방법</th></tr>
             <tr><th style="width: 26%">구분</th><th>산출식 또는 산출방법</th><th style="width: 20%">지급액</th></tr>
-            <tr><td>근무금액</td><td>{{ hoursText(p.minutes + p.plannedMinutes) }} × {{ wage }}원 (원 미만 절사)</td><td class="r">{{ won(p.pay.base) }}</td></tr>
+            <tr><td>근무금액</td><td>{{ hoursText(p.minutes + p.plannedMinutes) }} × {{ wage }}원 (원 미만 반올림)</td><td class="r">{{ won(p.pay.base) }}</td></tr>
             <tr><td>노동절 수당</td><td>{{ p.pay.holiday ? '(주 소정 근로시간/40) × 8 × 시급' : '-' }}</td><td class="r">{{ won(p.pay.holiday) }}</td></tr>
             <tr><td>야간수당(오전 6시 이전)</td><td>{{ p.pay.night ? '야간 근로시간 × 시급 × 0.5' : '-' }}</td><td class="r">{{ won(p.pay.night) }}</td></tr>
             <tr><td>교육 및 간담회 수당</td><td>{{ p.educationMinutes ? `${hoursText(p.educationMinutes)} × ${wage}원` : '-' }}</td><td class="r">{{ won(p.pay.education) }}</td></tr>
           </tbody>
         </table>
-        <p v-if="p.plannedDays" class="ts-note">※ {{ plannedAfter }} 다음 날부터 {{ p.plannedDays }}일은 근무 예정 기준입니다. 실제 근무와 다르면 다음 달에 정산합니다.</p>
+        <p v-if="p.plannedDays" class="ts-note">※ {{ p.plannedDays }}일은 아직 오지 않은 날이라 근무 예정 기준입니다. 실제 근무와 다르면 다음 달에 정산합니다.</p>
         <p class="ps-thanks">서대문시니어클럽　귀하의 노고에 진심으로 감사드립니다.</p>
       </article>
     </template>
