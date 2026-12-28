@@ -51,7 +51,7 @@ function valuesFor(p: PersonSheet, input: PayslipInput): Record<string, Val> {
     C18: hours,
     D18: eduH || '0시간',
     E18: { f: 'E16', v: pay.net },
-    C21: `${hours} * ${wage}원${p.plannedDays ? ` (근무 예정 ${p.plannedDays}일 포함)` : ''}`,
+    C21: `${hours} * ${wage}원`,
     E21: { f: 'C11', v: pay.base },
     C22: pay.holiday ? '(주 소정 근로시간/40) * 8 * 시급' : '-',
     E22: { f: 'C12', v: pay.holiday },
