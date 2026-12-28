@@ -827,26 +827,38 @@ export function useTimesheetPage() {
   const printKind = ref<'timesheet' | 'payslip' | 'activity'>('timesheet')
   /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
   const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
+  /** 여러 명 인쇄에서 고른 사람. 창을 열 때 전원으로 시작한다 */
+  const printPicked = ref<Set<string>>(new Set())
+  const printPeople = computed(() => (precheck.value?.only ? [precheck.value.only] : sheets.value.filter((p) => printPicked.value.has(p.directoryId))))
+  function togglePrintPick(ids: string[], on: boolean) {
+    const next = new Set(printPicked.value)
+    for (const id of ids) on ? next.add(id) : next.delete(id)
+    printPicked.value = next
+  }
   const precheckNotes = computed(() => {
-    const targets = precheck.value?.only ? [precheck.value.only] : sheets.value
+    const targets = printPeople.value
     const issues = targets.reduce((a, p) => a + p.issueCount, 0)
     const planned = targets.reduce((a, p) => a + p.plannedDays, 0)
     const notes: string[] = []
-    if (issues) notes.push(`정리 안 된 기록 ${issues}건은 출근부에 「확인 필요」로 찍히고 시간과 금액에는 들어가지 않습니다.`)
-    if (planned) notes.push('내일부터는 근무 예정으로 들어갑니다. 서명은 근무한 날 받습니다.')
-    if (plannedError.value) notes.push(`${plannedError.value} 내일부터의 근무 예정이 빠져 있습니다.`)
+    if (issues) notes.push(`정리 안 된 기록이 ${issues}건 있습니다. 확인해 주세요.`)
+    if (planned) notes.push('예정 근무 시간이 포함되어 있을 수 있습니다. 확인해 주세요.')
+    if (plannedError.value) notes.push(`${plannedError.value} 예정 근무가 빠져 있습니다.`)
     return notes
   })
   function doPrint(kind: 'timesheet' | 'payslip', only?: PersonSheet) {
+    printPicked.value = new Set(sheets.value.map((s) => s.directoryId))
     precheck.value = { kind, only }
   }
   async function confirmPrint() {
     const p = precheck.value
-    if (!p) return
-    precheck.value = null
+    const people = printPeople.value
+    if (!p || !people.length) return
     printKind.value = p.kind
-    printTargets.value = p.only ? [p.only] : sheets.value
+    printTargets.value = people
+    precheck.value = null
     await nextTick()
+    // 서식의 기관 로고가 다 읽힌 뒤 인쇄 창을 연다
+    await Promise.all([...document.querySelectorAll<HTMLImageElement>('#ts-print img')].map((i) => i.decode().catch(() => {})))
     window.print()
   }
   // ── 활동일지(공익활동) — 출퇴근 기록이 아니라 이 달 시간표로 채운다 ──
@@ -1035,7 +1047,6 @@ export function useTimesheetPage() {
       name: p.name,
       team: p.teamName,
       days: p.workedDays + p.plannedDays,
-      plannedDays: p.plannedDays,
       hours: hoursNum(p.minutes + p.plannedMinutes),
       base: p.pay.base,
       eduHours: hoursNum(p.educationMinutes),
@@ -1050,14 +1061,12 @@ export function useTimesheetPage() {
       other: p.pay.other,
       net: p.pay.net,
       payDate: payDate.value,
-      issues: p.issueCount,
     }))
     const cols: ExcelColumn[] = [
       { key: 'no', label: '연번' },
       { key: 'name', label: '성명' },
       { key: 'team', label: '조' },
-      { key: 'days', label: '근무일수(예정 포함)' },
-      { key: 'plannedDays', label: '그중 예정일수' },
+      { key: 'days', label: '근무일수' },
       { key: 'hours', label: '근무시간(가)' },
       { key: 'base', label: '근무수당(가)' },
       { key: 'eduHours', label: '교육시간' },
@@ -1072,7 +1081,6 @@ export function useTimesheetPage() {
       { key: 'other', label: '기타공제' },
       { key: 'net', label: '실수령액' },
       { key: 'payDate', label: '지급일' },
-      { key: 'issues', label: '확인 필요 건수' },
     ]
     downloadExcel(`임금지급대장_${worksite.value?.name ?? ''}_${month.value}`, rows, cols)
   }
@@ -1192,6 +1200,9 @@ export function useTimesheetPage() {
     printKind,
     precheck,
     precheckNotes,
+    printPicked,
+    printPeople,
+    togglePrintPick,
     doPrint,
     confirmPrint,
     setNum,

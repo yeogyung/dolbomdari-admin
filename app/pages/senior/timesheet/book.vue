@@ -353,7 +353,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </label>
           </div>
         </details>
-        <div class="mx-auto mt-4 w-fit bg-white p-[6mm] shadow">
+        <div class="mx-auto mt-4 w-fit bg-white shadow [zoom:0.94]">
           <TsDocuments
             :kind="t.docKind"
             :sheets="[t.panelPerson]"
@@ -494,15 +494,35 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
   <!-- 출력 전에 알려 줄 것 -->
   <div v-if="t.precheck" :class="OVERLAY" @click.self="t.precheck = null">
     <section :class="[DIALOG, 'w-[440px]']" role="dialog" aria-modal="true" aria-label="인쇄 전 확인">
-      <h2 class="text-lg font-bold text-slate-900">{{ t.precheck.kind === 'timesheet' ? '출근부' : '임금명세서' }} 인쇄 · {{ t.precheck.only ? t.precheck.only.name : `${t.sheets.length}명` }}</h2>
+      <h2 class="text-lg font-bold text-slate-900">{{ t.precheck.kind === 'timesheet' ? '출근부' : '임금명세서' }} 인쇄 · {{ t.precheck.only ? t.precheck.only.name : `${t.printPeople.length}명` }}</h2>
+      <div v-if="!t.precheck.only && t.sheets.length > 1" class="mt-4 border-y border-slate-200 py-3">
+        <label class="flex w-fit cursor-pointer items-center gap-2 font-semibold text-slate-900">
+          <input
+            type="checkbox"
+            class="size-4"
+            :checked="t.printPeople.length === t.sheets.length"
+            :indeterminate.prop="t.printPeople.length > 0 && t.printPeople.length < t.sheets.length"
+            @change="t.togglePrintPick(t.sheets.map((p) => p.directoryId), ($event.target as HTMLInputElement).checked)"
+          /> 전체 선택
+        </label>
+        <ul class="mt-2 grid max-h-60 grid-cols-3 gap-x-3 overflow-y-auto">
+          <li v-for="p in t.sheets" :key="p.directoryId">
+            <label class="flex cursor-pointer items-center gap-2 py-1 text-slate-800">
+              <input type="checkbox" class="size-4" :checked="t.printPicked.has(p.directoryId)" @change="t.togglePrintPick([p.directoryId], ($event.target as HTMLInputElement).checked)" />
+              {{ p.name }}
+            </label>
+          </li>
+        </ul>
+      </div>
       <div class="mt-3 space-y-1.5 leading-relaxed text-slate-700">
         <p v-for="(n, i) in t.precheckNotes" :key="i">{{ n }}</p>
         <p v-if="!t.hourlyWage && t.precheck.kind === 'payslip'">시급이 정해지지 않아 금액이 0원으로 나옵니다.</p>
-        <p v-if="!t.precheckNotes.length">바로 인쇄할 수 있습니다.</p>
+        <p v-if="!t.printPeople.length">인쇄할 사람을 골라 주세요.</p>
+        <p v-else-if="!t.precheckNotes.length">바로 인쇄할 수 있습니다.</p>
       </div>
       <div class="mt-6 flex justify-end gap-2">
         <button type="button" :class="BTN" @click="t.precheck = null">취소</button>
-        <button type="button" :class="BTN_PRIMARY" @click="t.confirmPrint">인쇄</button>
+        <button type="button" :class="BTN_PRIMARY" :disabled="!t.printPeople.length" @click="t.confirmPrint">인쇄</button>
       </div>
     </section>
   </div>
@@ -623,36 +643,38 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     </section>
   </div>
 
-  <!-- 인쇄 영역 -->
-  <div id="ts-print" class="hidden print:block">
-    <TsActivityLog
-      v-if="t.printKind === 'activity' && t.activity"
-      :sheets="t.activitySheets"
-      :month="t.month"
-      :org-name="t.orgName"
-      :site-name="t.worksite?.name ?? ''"
-      :plan="t.activity"
-    />
-    <TsDocuments
-      v-else
-      :kind="t.printKind === 'payslip' ? 'payslip' : 'timesheet'"
-      :sheets="t.printTargets"
-      :month="t.month"
-      :org-name="t.orgName"
-      :hourly-wage="t.hourlyWage"
-      :work-content="t.workContent"
-      :pay-date="t.payDate"
-      :births="t.births"
-    />
-  </div>
+  <!-- 인쇄 영역 — 어드민 틀(화면 크기로 고정, 넘치면 숨김) 안에 두면 첫 장 밖이 잘려서 body 바로 아래로 뺀다 -->
+  <Teleport to="body">
+    <div id="ts-print" class="hidden print:block">
+      <!-- 출근부·임금명세서 서식은 종이 여백까지 서식 안에서 잡는다 -->
+      <component :is="'style'">@page { size: A4 portrait; margin: {{ t.printKind === 'activity' ? '12mm' : '0' }}; }</component>
+      <TsActivityLog
+        v-if="t.printKind === 'activity' && t.activity"
+        :sheets="t.activitySheets"
+        :month="t.month"
+        :org-name="t.orgName"
+        :site-name="t.worksite?.name ?? ''"
+        :plan="t.activity"
+      />
+      <TsDocuments
+        v-else
+        :kind="t.printKind === 'payslip' ? 'payslip' : 'timesheet'"
+        :sheets="t.printTargets"
+        :month="t.month"
+        :org-name="t.orgName"
+        :hourly-wage="t.hourlyWage"
+        :work-content="t.workContent"
+        :pay-date="t.payDate"
+        :births="t.births"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <style>
 .tb-on { box-shadow: inset 0 -2px 0 #0f172a; }
 @media print {
-  @page { size: A4 portrait; margin: 12mm; }
-  body * { visibility: hidden !important; }
-  #ts-print, #ts-print * { visibility: visible !important; }
-  #ts-print { position: absolute; left: 0; top: 0; width: 100%; display: block !important; }
+  body:has(> #ts-print) > :not(#ts-print) { display: none !important; }
+  #ts-print, #ts-print * { visibility: visible; }
 }
 </style>
