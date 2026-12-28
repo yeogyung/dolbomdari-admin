@@ -6,7 +6,9 @@ import {
   dayLine,
   defaultPayDate,
   docLines,
+  docPages,
   docTimeText,
+  fitPt,
   isBulkable,
   isEarly,
   isLate,
@@ -60,7 +62,7 @@ describe('서버 인정시간을 그대로 쓴다', () => {
   })
   it('조정한 날은 조정한 분을 예정 시간과 견줘 보인다', () => {
     const l = line('reviewed', { minutes: 210, latestReview: review({}) })
-    expect([l.kind, l.minutes, l.adjusted, docTimeText(l)]).toEqual(['worked', 210, -30, '10:00~14:00 (−30분)'])
+    expect([l.kind, l.minutes, l.adjusted, docTimeText(l)]).toEqual(['worked', 210, -30, '10:00~14:00'])
     // 두 번 조정해도 예정 시간과의 차이다(서버는 직전 값도 주지만 화면은 하루 합계를 말한다)
     expect(line('reviewed', { minutes: 270, latestReview: review({ workedMinutes: 270, adjustedFromMinutes: 210 }) }).adjusted).toBe(30)
   })
@@ -102,7 +104,7 @@ describe('정리할 기록', () => {
     for (const [state, issue] of map) {
       const l = line(state)
       expect([state, l.kind, problemsOf(l)]).toEqual([state, 'unknown', [issue]])
-      expect(docTimeText(l)).toBe('확인 필요')
+      expect(docTimeText(l)).toBe('') // 확인 표시는 어드민 화면에만
     }
   })
   it('모르는 새 상태도 조용히 넘기지 않는다', () => {
@@ -209,3 +211,16 @@ describe('출근부 화면을 여는 역할', () => {
   })
 })
 
+describe('출근부 서식', () => {
+  it('칸보다 긴 근무내용은 줄 높이 안에 들어갈 때까지 글자를 줄인다', () => {
+    expect(fitPt('', 114.6, 21)).toBe(15)
+    expect(fitPt('조리 보조', 114.6, 21)).toBe(15)
+    const long = fitPt('반찬 조리 보조와 배식 준비 및 주방 정리', 114.6, 21)
+    expect(long).toBeLessThan(15)
+    expect(long).toBeGreaterThan(5)
+  })
+  it('한 달이 25줄을 넘을 때만 두 장이 된다', () => {
+    const lines = (n: number) => ({ lines: Array.from({ length: n }, () => ({ kind: 'worked' })) }) as unknown as Parameters<typeof docPages>[0]
+    expect([0, 12, 22, 25, 26].map((n) => [docPages(lines(n)).rows, docPages(lines(n)).chunks.length])).toEqual([[20, 1], [20, 1], [22, 1], [25, 1], [25, 2]])
+  })
+})

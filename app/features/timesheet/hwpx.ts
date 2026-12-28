@@ -3,7 +3,7 @@
   hwpx 는 XML 파일 몇 개를 zip 으로 묶은 것이라 브라우저에서 바로 만든다(압축 없이 묶기만 해도 한글이 연다).
   한 사람 = 한 쪽(날짜 20줄). 20줄을 넘으면 같은 사람 쪽이 하나 더 붙는다.
 */
-import { docLines, docTimeText, hoursText, type DayLine, type PersonSheet } from './calc'
+import { docContent, docHours, docMd, docNote, docPages, docRowHeight, docTimeText, type DayLine, type PersonSheet } from './calc'
 
 export interface HwpxInput {
   sheets: PersonSheet[]
@@ -13,12 +13,9 @@ export interface HwpxInput {
 }
 
 const BASE_ROWS = 20 // 기관 서식의 줄 수
-const MAX_ROWS = 25 // 한 장에 넣는 최대 줄 수(줄 높이를 줄여 맞춘다)
 const FIRST_ROW = 3 // 표에서 1번 줄의 행 번호
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-/** 일자 칸이 좁아(서식 그대로) 요일 없이 월/일만 */
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
 
 /** 표의 (행, 열) 칸 글자를 바꾼다. 칸에 글자가 여럿이면 마지막 것만 바꾸고 나머지는 비운다. */
 export function setCell(xml: string, row: number, col: number, text: string): string {
@@ -66,11 +63,7 @@ export function growRows(page: string, n: number): string {
   return x
 }
 
-/**
- * 날짜 줄 높이를 맞춘다 — 20줄 높이에서 한 줄 남짓(SLACK)을 뺀 만큼을 n줄이 나눠 쓴다.
- * 여유를 두는 이유: 어느 칸의 글자가 두 줄로 넘어가 표가 길어져도 아래 기관 로고가 다음 쪽으로 밀리지 않게.
- */
-const SLACK = 2400 // HWPUNIT(1/100pt) — 약 24pt
+/** 날짜 줄 높이를 맞춘다 */
 function shrinkDataRows(x: string, n: number): string {
   const all = [...x.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)]
   let out = ''
@@ -79,15 +72,12 @@ function shrinkDataRows(x: string, n: number): string {
     out += x.slice(pos, m.index!)
     const isData = i >= FIRST_ROW && i < FIRST_ROW + n
     out += isData
-      ? m[0].replace(/(<hp:cellSz width="\d+" height=")(\d+)(")/g, (_m, a, h, b) => `${a}${Math.floor((Number(h) * BASE_ROWS - SLACK) / n)}${b}`)
+      ? m[0].replace(/(<hp:cellSz width="\d+" height=")(\d+)(")/g, (_m, a, h, b) => `${a}${docRowHeight(n, Number(h))}${b}`)
       : m[0]
     pos = m.index! + m[0].length
   })
   return out + x.slice(pos)
 }
-
-/** 근무 결과 칸은 좁다 — 「52시간 30분」은 두 줄이 되므로 「52시간30분」으로 붙여 쓴다 */
-const hoursCompact = (min: number) => hoursText(min).replace(' ', '')
 
 /** 한 쪽(문단 하나 = 제목 + 표)을 채운다 */
 function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine[], pageIdx: number, pageCount: number, rows: number): string {
@@ -99,17 +89,14 @@ function fillPage(page: string, input: HwpxInput, p: PersonSheet, lines: DayLine
   if (pageIdx > 0) for (let i = 0; i < rows; i++) x = setCell(x, FIRST_ROW + i, 0, String(pageIdx * rows + i + 1))
   lines.forEach((l, i) => {
     const r = FIRST_ROW + i
-    x = setCell(x, r, 1, md(l.date))
+    x = setCell(x, r, 1, docMd(l.date))
     x = setCell(x, r, 2, docTimeText(l))
-    const work = l.kind === 'worked' || l.kind === 'planned'
-    x = setCell(x, r, 3, work ? (l.team === 'am' ? input.workContent.am : input.workContent.pm) : '')
+    x = setCell(x, r, 3, docContent(l, input.workContent))
   })
   const last = pageIdx === pageCount - 1
-  const team = p.teamName
-  const notes = [team, pageCount > 1 ? `${pageIdx + 1}/${pageCount}쪽` : '']
   // 비고는 한 줄에 들어가야 한다 — 두 줄이 되면 표가 길어져 아래 기관 로고가 다음 쪽으로 밀린다
-  x = setCell(x, 23 + extra, 2, notes.filter(Boolean).join(' · '))
-  x = setCell(x, 24 + extra, 3, last ? `${p.workedDays + p.plannedDays}일/${hoursCompact(p.minutes + p.plannedMinutes)}` : '')
+  x = setCell(x, 23 + extra, 2, docNote(pageIdx, pageCount))
+  x = setCell(x, 24 + extra, 3, last ? docHours(p) : '')
   x = setCell(x, 25 + extra, 3, last ? `${p.absentDays}일` : '')
   return x
 }
@@ -140,9 +127,7 @@ export function buildTimesheetSection(section: string, input: HwpxInput): string
   const out: string[] = []
   let n = 0
   for (const p of input.sheets) {
-    const rows = Math.min(MAX_ROWS, Math.max(BASE_ROWS, docLines(p).length))
-    const chunks: DayLine[][] = []
-    for (let i = 0; i < Math.max(docLines(p).length, 1); i += rows) chunks.push(docLines(p).slice(i, i + rows))
+    const { rows, chunks } = docPages(p)
     chunks.forEach((lines, pi) => {
       let x = fillPage(n === 0 ? page : pageNoSec, input, p, lines, pi, chunks.length, rows)
       x = x.replace(/(<hp:tbl id=")(\d+)/, (_m, a, id) => `${a}${Number(id) + n}`)

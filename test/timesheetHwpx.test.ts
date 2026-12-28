@@ -77,7 +77,7 @@ describe('출근부 hwpx', () => {
     expect(t).toContain('06:30~10:30')
     expect(t).toContain('/') // 12/9 결근
     expect(t.join('')).not.toContain('(예정)') // 아직 오지 않은 날에도 붙이지 않는다
-    expect(t).not.toContain('오전반') // 반이 하나뿐이면 반 이름을 적지 않는다
+    expect(t).not.toContain('오전반') // 비고는 서식대로 빈칸
     expect(x.match(/<hp:pic /g)!.length).toBe(2) // 쪽마다 기관 로고
     expect(x.match(/<hp:footer /g)!.length).toBe(1)
     expect(t).toContain('21일/84시간') // 실제 14일 + 예정 7일
@@ -118,5 +118,8 @@ describe('임금명세서 xlsx', () => {
     expect(drawing.match(/<xdr:oneCellAnchor>/g)!.length).toBe(2)
     expect(drawing).toContain('<xdr:row>52</xdr:row>')
     expect(printArea).toBe('급여명세서!$A$2:$F$56')
+    // 예정 근무는 시간에만 들어가고 문구는 적지 않는다
+    expect(sheet).toContain('84시간 * 10,500원')
+    expect(sheet).not.toContain('예정')
   })
 })
