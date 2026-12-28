@@ -232,7 +232,7 @@ export function useTimesheetPage() {
         loadAssignments(site, first, last).catch(() => ({})),
       ])
       if (my !== seq) return
-      settings.value = sheet.settings
+      applySettings(sheet.settings)
       serverDays.value = sheet.days
       shifts.value = all
       plannedRows.value = planned.rows
@@ -773,6 +773,13 @@ export function useTimesheetPage() {
     settingsDraft.value = draftOf(settings.value)
     settingsError.value = ''
     settingsConflict.value = null
+  }
+  /** 새로 읽은 설정을 넣는다. 설정 창이 열려 있으면 입력 칸도 읽은 값으로 채운다 */
+  function applySettings(next: TimesheetSettings) {
+    // 고치던 중이면 그대로 둔다 — 저장 번호가 옛것이라 그사이 다른 사람이 저장했으면 서버가 충돌로 알려 준다
+    if (settings.value && settingsOpen.value && settingsDirty.value) return
+    settings.value = next
+    if (settingsOpen.value) resetSettingsDraft()
   }
   function fillLocalWorkContent() {
     if (localWorkContent.value) settingsDraft.value = { ...settingsDraft.value, ...localWorkContent.value }

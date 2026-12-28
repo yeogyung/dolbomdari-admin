@@ -601,7 +601,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </span>
         </div>
       </form>
-      <p v-else class="mt-5 text-slate-600">설정을 불러오지 못했습니다. 새로고침해 주세요.</p>
+      <p v-else class="mt-5 text-slate-600">{{ t.loading ? '설정을 불러오는 중입니다.' : '설정을 불러오지 못했습니다. 새로고침해 주세요.' }}</p>
 
       <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">이 컴퓨터에만 저장되는 설정</h3>
       <div class="mt-3 grid grid-cols-2 gap-3">
