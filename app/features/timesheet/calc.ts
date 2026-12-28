@@ -222,7 +222,7 @@ export function adjustError(l: DayLine, delta: number, reason: string): string |
   const base = adjustBase(l)
   if (base === null) return '예정 근무시간이 없어 조정할 수 없습니다.'
   if (delta === 0 && !canConfirmAsIs(l)) return '−30분이나 +30분으로 조정해 주세요.'
-  if (base + delta <= 0) return '0분으로는 조정할 수 없습니다. 근무하지 않았으면 「출퇴근 시각」에서 결석으로 바꿔 주세요.'
+  if (base + delta <= 0) return '0분으로는 조정할 수 없습니다. 결석은 「출퇴근 시각」에서 바꿔 주세요.'
   if (base + delta > 1440) return '하루는 24시간을 넘을 수 없습니다.'
   if (!reason.trim()) return '조정한 이유를 적어 주세요.'
   return null
@@ -320,14 +320,47 @@ export function buildPersonSheet(p: PersonInput, hourlyWage: number): PersonShee
 /** 서류에 적을 줄 — 다른 날로 옮긴 근무는 옮긴 날에 적히므로 뺀다 */
 export const docLines = (p: PersonSheet) => p.lines.filter((l) => l.kind !== 'moved')
 
-/** 서류의 시간 칸(인쇄·한글 파일 공용). 조정한 날은 예정 시각 뒤에 조정한 분을 적는다 */
+// ── 출근부 서식(인쇄·한글 파일 공용) ───────────────────────────
+const BASE_ROWS = 20 // 기관 서식의 줄 수
+const MAX_ROWS = 25 // 한 장에 넣는 최대 줄 수(줄 높이를 줄여 맞춘다)
+/** 한 사람의 출근부를 장으로 나눈다. 평일이 20일을 넘는 달은 줄을 늘려 한 장에, 25줄을 넘으면 다음 장으로 */
+export function docPages(p: PersonSheet): { rows: number; chunks: DayLine[][] } {
+  const lines = docLines(p)
+  const rows = Math.min(MAX_ROWS, Math.max(BASE_ROWS, lines.length))
+  const chunks: DayLine[][] = []
+  for (let i = 0; i < Math.max(lines.length, 1); i += rows) chunks.push(lines.slice(i, i + rows))
+  return { rows, chunks }
+}
+/**
+ * 날짜 줄 높이(1/100pt) — 서식의 20줄 높이에서 한 줄 남짓을 뺀 만큼을 n줄이 나눠 쓴다.
+ * 여유를 두는 이유: 어느 칸의 글자가 두 줄로 넘어가 표가 길어져도 아래 기관 로고가 다음 쪽으로 밀리지 않게.
+ */
+export const docRowHeight = (rows: number, base = 2758) => Math.floor((base * BASE_ROWS - 2400) / rows)
+/** 일자 칸이 좁아(서식 그대로) 요일 없이 월/일만 */
+export const docMd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
+export const docContent = (l: DayLine, c: { am: string; pm: string }) =>
+  l.kind === 'worked' || l.kind === 'planned' ? (l.team === 'am' ? c.am : c.pm) : ''
+/** 비고 칸 — 서식대로 빈칸. 한 사람이 두 장일 때만 쪽 번호 */
+export const docNote = (page: number, count: number) => (count > 1 ? `${page + 1}/${count}쪽` : '')
+/** 근무 결과 칸은 좁다 — 「52시간 30분」은 두 줄이 되므로 「52시간30분」으로 붙여 쓴다 */
+export const docHours = (p: PersonSheet) => `${p.workedDays + p.plannedDays}일/${hoursText(p.minutes + p.plannedMinutes).replace(' ', '')}`
+/** 칸(너비·높이 pt) 안에 들어가는 가장 큰 글자 크기. 서식은 15pt */
+export function fitPt(text: string, width: number, height: number): number {
+  const em = [...text].reduce((a, c) => a + (c.charCodeAt(0) > 0x2e80 ? 0.97 : 0.55), 0)
+  for (let pt = 15; pt > 5; pt -= 0.5) if (Math.ceil((em * pt) / width) * pt * 1.2 <= height) return pt
+  return 5
+}
+
+/**
+ * 서류의 시간 칸(인쇄·한글 파일 공용). 조정한 분은 적지 않는다 — 합계에만 들어가고 표시는 어드민 화면에만 한다.
+ * 확인이 필요한 날은 빈칸으로 둔다 — 정리할 기록 표시는 어드민 화면에만 한다.
+ */
 export function docTimeText(l: DayLine): string {
   if (l.kind === 'absent') return '/'
   if (l.kind === 'excused') return '인정 결석'
   if (l.kind === 'suspended') return '출근 중단'
-  if (l.kind === 'pending') return ''
-  if (l.kind === 'unknown') return '확인 필요'
-  return `${l.inTime}~${l.outTime}${l.adjusted ? ` (${signed(l.adjusted)}분)` : ''}`
+  if (l.kind === 'pending' || l.kind === 'unknown') return ''
+  return `${l.inTime}~${l.outTime}`
 }
 
 /** '3시간 30분' */

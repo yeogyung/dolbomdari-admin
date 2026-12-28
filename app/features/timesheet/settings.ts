@@ -46,6 +46,6 @@ const monthText = (m: string) => `${Number(m.slice(0, 4))}년 ${Number(m.slice(5
 /** 저장 버튼 옆 한 줄 — 앞 달 값을 이어 쓰는 중이면 그 사실을, 아니면 마지막으로 저장한 사람과 시각을 알린다 */
 export function savedText(s: TimesheetSettings | null, month: string): string {
   if (!s?.month) return '아직 저장한 적이 없습니다.'
-  if (s.month !== month) return `${monthText(s.month)}에 저장한 값입니다. 이 달에 저장하면 이 달부터 바뀝니다.`
+  if (s.month !== month) return `${monthText(s.month)}에 저장한 값입니다. 저장하면 이 달부터 바뀝니다.`
   return ['마지막 저장', s.updatedByName, s.updatedAt ? fmtStamp(s.updatedAt) : ''].filter(Boolean).join(' · ')
 }

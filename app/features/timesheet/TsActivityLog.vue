@@ -114,7 +114,8 @@ const rowHeight = (p: ActivitySheet) => `${Math.floor((27 * ACTIVITY_ROWS) / Mat
 .al-docs .al-confirm td { font-size: 12pt; letter-spacing: 5pt; height: 30pt; }
 .al-docs .al-box { display: inline-block; width: 10pt; height: 10pt; border: 1px solid #222; vertical-align: -1pt; }
 @media print {
-  .al-docs .al-page { width: auto; min-height: 0; page-break-after: always; break-after: page; }
+  .al-docs .al-page { width: auto; min-height: 0; }
+  .al-docs .al-page:not(:last-child) { break-after: page; }
   .al-docs .al-sign, .al-docs th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 </style>

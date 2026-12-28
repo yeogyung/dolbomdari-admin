@@ -532,7 +532,7 @@ export function useTimesheetPage() {
         // 새로 읽은 기록으로 창을 다시 채운다 — 옛 내용과 옛 버전으로 계속 막히지 않게
         const fresh = sheets.value.flatMap((p) => p.lines.map((l) => ({ p, l }))).find((x) => x.l.shiftId === cur.line.shiftId)
         if (fresh) openEditor(fresh.p, fresh.l)
-        editError.value = '다른 곳에서 먼저 고친 기록입니다. 새로 불러온 내용을 확인하고 다시 저장해 주세요.'
+        editError.value = '다른 곳에서 먼저 고친 기록입니다. 확인 후 다시 저장해 주세요.'
       } else {
         editError.value = dboErrorMessage(e)
       }
@@ -572,7 +572,7 @@ export function useTimesheetPage() {
       const message = hrFail('timesheet.adjust', e)
       if (e?.data?.error === 'hr_minutes_changed') await reopen(message)
       // 응답을 잃었으면 저장됐는지 모른다 — 다시 누르면 30분이 두 번 들어갈 수 있어 지금 값을 먼저 보여 준다
-      else if (isMaybeSaved(e)) await reopen('저장했는지 확인하지 못했습니다. 새로 불러온 시간을 확인하고, 바뀌지 않았으면 다시 저장해 주세요.')
+      else if (isMaybeSaved(e)) await reopen('저장 여부를 확인하지 못했습니다. 시간이 그대로면 다시 저장해 주세요.')
       else editError.value = message
     } finally {
       editSaving.value = false
@@ -587,7 +587,7 @@ export function useTimesheetPage() {
     try {
       const now = shiftById.value.get(shiftId)
       // 근무지나 달을 바꾼 뒤에는 지금 기록을 볼 수 없다 — 확인 없이 덮어쓰지 않는다
-      if (!now) return void toast.add({ title: '되돌리지 못했습니다', description: '근무지나 달을 바꾼 뒤에는 되돌릴 수 없습니다. 그 칸을 다시 고쳐 주세요.', color: 'warning' })
+      if (!now) return void toast.add({ title: '되돌리지 못했습니다', description: '해당 칸에서 직접 고쳐 주세요.', color: 'warning' })
       await api.patchAttendance(shiftId, {
         status: before.status,
         // DB 에서 읽은 시각(+00:00)을 서버가 받는 형식(…Z)으로 바꿔 보낸다 — 그대로 보내면 400 bad_request(12/20 시험에서 확인)
@@ -796,12 +796,12 @@ export function useTimesheetPage() {
         try {
           settingsConflict.value = (await api.timesheet(site, mon)).settings
         } catch {
-          settingsError.value = '다른 사람이 먼저 저장했습니다. 저장된 내용을 불러오지 못했으니 잠시 뒤 다시 눌러 주세요.'
+          settingsError.value = '다른 사람이 먼저 저장했습니다. 잠시 뒤 다시 시도해 주세요.'
         }
-      } else if (code === 'month_confirmed') settingsError.value = '이미 급여를 확정한 달이 있어 무급 휴게를 바꿀 수 없습니다. 근무내용만 바꿔 저장할 수 있습니다.'
+      } else if (code === 'month_confirmed') settingsError.value = '급여를 확정한 달이 있어 무급 휴게는 바꿀 수 없습니다. 근무내용만 저장할 수 있습니다.'
       else {
         console.error('[timesheet] 설정 저장 실패', e)
-        settingsError.value = '저장하지 못했습니다. 입력한 내용은 그대로 있습니다. 다시 저장해 주세요.'
+        settingsError.value = '저장하지 못했습니다. 다시 저장해 주세요.'
       }
     } finally {
       settingsSaving.value = false
@@ -827,26 +827,38 @@ export function useTimesheetPage() {
   const printKind = ref<'timesheet' | 'payslip' | 'activity'>('timesheet')
   /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
   const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
+  /** 여러 명 인쇄에서 고른 사람. 창을 열 때 전원으로 시작한다 */
+  const printPicked = ref<Set<string>>(new Set())
+  const printPeople = computed(() => (precheck.value?.only ? [precheck.value.only] : sheets.value.filter((p) => printPicked.value.has(p.directoryId))))
+  function togglePrintPick(ids: string[], on: boolean) {
+    const next = new Set(printPicked.value)
+    for (const id of ids) on ? next.add(id) : next.delete(id)
+    printPicked.value = next
+  }
   const precheckNotes = computed(() => {
-    const targets = precheck.value?.only ? [precheck.value.only] : sheets.value
+    const targets = printPeople.value
     const issues = targets.reduce((a, p) => a + p.issueCount, 0)
     const planned = targets.reduce((a, p) => a + p.plannedDays, 0)
     const notes: string[] = []
-    if (issues) notes.push(`정리 안 된 기록 ${issues}건은 출근부에 「확인 필요」로 찍히고 시간과 금액에는 들어가지 않습니다.`)
-    if (planned) notes.push('내일부터는 근무 예정으로 들어갑니다. 서명은 근무한 날 받습니다.')
-    if (plannedError.value) notes.push(`${plannedError.value} 내일부터의 근무 예정이 빠져 있습니다.`)
+    if (issues) notes.push(`정리 안 된 기록이 ${issues}건 있습니다. 확인해 주세요.`)
+    if (planned) notes.push('예정 근무 시간이 포함되어 있을 수 있습니다. 확인해 주세요.')
+    if (plannedError.value) notes.push(`${plannedError.value} 예정 근무가 빠져 있습니다.`)
     return notes
   })
   function doPrint(kind: 'timesheet' | 'payslip', only?: PersonSheet) {
+    printPicked.value = new Set(sheets.value.map((s) => s.directoryId))
     precheck.value = { kind, only }
   }
   async function confirmPrint() {
     const p = precheck.value
-    if (!p) return
-    precheck.value = null
+    const people = printPeople.value
+    if (!p || !people.length) return
     printKind.value = p.kind
-    printTargets.value = p.only ? [p.only] : sheets.value
+    printTargets.value = people
+    precheck.value = null
     await nextTick()
+    // 서식의 기관 로고가 다 읽힌 뒤 인쇄 창을 연다
+    await Promise.all([...document.querySelectorAll<HTMLImageElement>('#ts-print img')].map((i) => i.decode().catch(() => {})))
     window.print()
   }
   // ── 활동일지(공익활동) — 출퇴근 기록이 아니라 이 달 시간표로 채운다 ──
@@ -1035,7 +1047,6 @@ export function useTimesheetPage() {
       name: p.name,
       team: p.teamName,
       days: p.workedDays + p.plannedDays,
-      plannedDays: p.plannedDays,
       hours: hoursNum(p.minutes + p.plannedMinutes),
       base: p.pay.base,
       eduHours: hoursNum(p.educationMinutes),
@@ -1050,14 +1061,12 @@ export function useTimesheetPage() {
       other: p.pay.other,
       net: p.pay.net,
       payDate: payDate.value,
-      issues: p.issueCount,
     }))
     const cols: ExcelColumn[] = [
       { key: 'no', label: '연번' },
       { key: 'name', label: '성명' },
       { key: 'team', label: '조' },
-      { key: 'days', label: '근무일수(예정 포함)' },
-      { key: 'plannedDays', label: '그중 예정일수' },
+      { key: 'days', label: '근무일수' },
       { key: 'hours', label: '근무시간(가)' },
       { key: 'base', label: '근무수당(가)' },
       { key: 'eduHours', label: '교육시간' },
@@ -1072,7 +1081,6 @@ export function useTimesheetPage() {
       { key: 'other', label: '기타공제' },
       { key: 'net', label: '실수령액' },
       { key: 'payDate', label: '지급일' },
-      { key: 'issues', label: '확인 필요 건수' },
     ]
     downloadExcel(`임금지급대장_${worksite.value?.name ?? ''}_${month.value}`, rows, cols)
   }
@@ -1192,6 +1200,9 @@ export function useTimesheetPage() {
     printKind,
     precheck,
     precheckNotes,
+    printPicked,
+    printPeople,
+    togglePrintPick,
     doPrint,
     confirmPrint,
     setNum,
