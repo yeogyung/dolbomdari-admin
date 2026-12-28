@@ -10,9 +10,9 @@
 .af-page td { border: 0.12mm solid #000; padding: 0 3.4pt; text-align: center; vertical-align: middle; }
 /* 장평 95% */
 .af-page td > span { display: inline-block; transform: scaleX(0.95); }
-.af-page td.af-head { border-top-width: 0.3mm; background: #e8e8e8; text-align: left; letter-spacing: 0.1em; white-space: nowrap; }
+.af-page td.af-head { border-top-width: 0.3mm; background: #e8e8e8; text-align: left; white-space: nowrap; }
 .af-page td.af-head > span, .af-page td.af-left > span { transform-origin: left; }
-.af-page td.af-head > span { padding-left: 1em; }
+.af-page td.af-head > span { padding-left: 1em; letter-spacing: 0.1em; }
 .af-page td.af-dash { border-right-style: dashed; }
 .af-page td.af-dash + td { border-left-style: dashed; }
 /* 브라우저는 3px 부터 두 줄로 그린다 */

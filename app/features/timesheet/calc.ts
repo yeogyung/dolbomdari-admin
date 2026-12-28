@@ -351,6 +351,12 @@ export function fitPt(text: string, width: number, height: number): number {
   return 5
 }
 
+/** 출근부 머리줄(사업단명·성명)이 칸 안에 한 줄로 들어가는 글자 크기(pt). 자간 0.1em·장평 95%·앞 여백 1em 은 서식(attendanceForm.css) 값이다 */
+export function fitHeadPt(text: string, width: number): number {
+  const em = [...text].reduce((a, c) => a + 0.1 + (c.charCodeAt(0) > 0x2e80 ? 0.93 : /[\s:.]/.test(c) ? 0.3 : 0.68), 1) * 0.95
+  return Math.max(5, Math.min(15, Math.floor((width / em) * 2) / 2))
+}
+
 /**
  * 서류의 시간 칸(인쇄·한글 파일 공용). 조정한 분은 적지 않는다 — 합계에만 들어가고 표시는 어드민 화면에만 한다.
  * 확인이 필요한 날은 빈칸으로 둔다 — 정리할 기록 표시는 어드민 화면에만 한다.

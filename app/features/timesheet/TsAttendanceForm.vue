@@ -4,7 +4,7 @@
   채우는 내용은 한글 파일(hwpx.ts)과 같은 함수를 쓴다.
 -->
 <script setup lang="ts">
-import { docContent, docHours, docMd, docNote, docPages, docRowHeight, docTimeText, fitPt, type PersonSheet } from './calc'
+import { docContent, docHours, docMd, docNote, docPages, docRowHeight, docTimeText, fitHeadPt, fitPt, type PersonSheet } from './calc'
 import logo from './formLogo.png'
 
 const props = defineProps<{
@@ -35,6 +35,9 @@ const pages = computed(() =>
 )
 /** 칸보다 긴 글은 글자를 줄여 줄 높이 안에 넣는다 — 표가 길어지면 한 사람이 두 장이 된다 */
 const fit = (text: string, col: number, height: number) => ({ fontSize: `${fitPt(text, COLS[col]! - 7, height - 3)}pt` })
+/** 머리줄은 한 줄이라 긴 이름은 글자를 줄여 칸 안에 넣는다 */
+const width = (from: number, to: number) => COLS.slice(from, to).reduce((a, w) => a + w, 0) - 7
+const fitHead = (text: string, w: number) => ({ fontSize: `${fitHeadPt(text, w)}pt` })
 </script>
 
 <template>
@@ -45,8 +48,8 @@ const fit = (text: string, col: number, height: number) => ({ fontSize: `${fitPt
         <colgroup><col v-for="(w, i) in COLS" :key="i" :style="{ width: `${w}pt` }" /></colgroup>
         <tbody>
           <tr style="height: 26.95pt">
-            <td colspan="4" class="af-head af-dash"><span>사업단명：{{ orgName }}</span></td>
-            <td colspan="2" class="af-head"><span>참여자 성명: {{ pg.p.name }}</span></td>
+            <td colspan="4" class="af-head af-dash"><span :style="fitHead(`사업단명：${orgName}`, width(0, 4))">사업단명：{{ orgName }}</span></td>
+            <td colspan="2" class="af-head"><span :style="fitHead(`참여자 성명: ${pg.p.name}`, width(4, 6))">참여자 성명: {{ pg.p.name }}</span></td>
           </tr>
           <tr style="height: 23.86pt">
             <td rowspan="2"><span>연번</span></td>

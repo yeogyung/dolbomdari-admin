@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   adjustError,
   buildPersonSheet,
+  fitHeadPt,
   canAdjustLine,
   dayLine,
   defaultPayDate,
@@ -222,5 +223,15 @@ describe('출근부 서식', () => {
   it('한 달이 25줄을 넘을 때만 두 장이 된다', () => {
     const lines = (n: number) => ({ lines: Array.from({ length: n }, () => ({ kind: 'worked' })) }) as unknown as Parameters<typeof docPages>[0]
     expect([0, 12, 22, 25, 26].map((n) => [docPages(lines(n)).rows, docPages(lines(n)).chunks.length])).toEqual([[20, 1], [20, 1], [22, 1], [25, 1], [25, 2]])
+  })
+})
+
+describe('출근부 머리줄 글자 크기', () => {
+  const width = 170.7 // 성명 칸
+  it('보통 이름은 서식 크기 그대로, 긴 이름만 줄인다', () => {
+    expect(fitHeadPt('참여자 성명: 김하나', width)).toBe(15)
+    expect(fitHeadPt('참여자 성명: 남궁하나', width)).toBe(15)
+    expect(fitHeadPt('참여자 성명: 가상B참여자', width)).toBeLessThan(15)
+    expect(fitHeadPt('참여자 성명: 알렉산드라 김가나다라마바사', width)).toBeLessThan(10)
   })
 })
