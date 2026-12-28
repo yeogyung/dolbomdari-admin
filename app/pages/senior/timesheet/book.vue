@@ -190,7 +190,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       </div>
     </div>
     <p v-if="t.plannedError" class="border border-amber-200 bg-amber-50 px-4 py-2.5 text-amber-900">
-      {{ t.plannedError }} 내일부터의 근무 예정이 표와 합계에 빠져 있습니다.
+      {{ t.plannedError }} 예정 근무가 빠져 있습니다.
       <NuxtLink to="/senior/roster" class="text-blue-700 hover:underline">근무표 열기</NuxtLink>
     </p>
     <p v-if="t.error" class="flex items-center gap-3 text-rose-700" role="alert">
@@ -207,14 +207,14 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         </p>
         <p v-else class="text-slate-900">
           <b>정리할 기록이 없습니다.</b>
-          <span v-if="t.totals.plannedDays" class="ml-3 text-slate-500">남은 날은 근무 예정으로 들어갑니다</span>
+          <span v-if="t.totals.plannedDays" class="ml-3 text-slate-500">예정 근무가 포함되어 있습니다.</span>
         </p>
         <button v-if="t.totals.issues" type="button" :class="BTN_PRIMARY" @click="fixOpen = true">정리하기</button>
         <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 출력</button>
       </div>
 
       <p v-if="!t.hourlyWage" class="text-slate-700">
-        이 근무지는 시급이 정해지지 않아 지급액을 계산하지 않았습니다.
+        시급이 없어 지급액이 계산되지 않았습니다.
         <button type="button" class="text-blue-700 hover:underline" @click="openSettings">설정에서 시급 넣기</button>
       </p>
 
@@ -244,7 +244,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       </div>
     </template>
     <p v-else-if="t.loading" class="py-16 text-center text-slate-500">불러오는 중</p>
-    <p v-else-if="t.loadedAt && t.notStarted" class="border-y border-slate-300 py-16 text-center text-slate-500">아직 시작하지 않은 달입니다. 그 달이 되면 출결 기록이 여기에 나옵니다.</p>
+    <p v-else-if="t.loadedAt && t.notStarted" class="border-y border-slate-300 py-16 text-center text-slate-500">아직 시작하지 않은 달입니다.</p>
     <p v-else-if="t.loadedAt && !t.error" class="border-y border-slate-300 py-16 text-center text-slate-500">이 달 출결 기록이 없습니다.</p>
   </div>
 
@@ -393,7 +393,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
   <div v-if="pendingSave && t.editing" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 print:hidden" @click.self="pendingSave = null">
     <section :class="[DIALOG, 'w-[440px] text-[15px]']" role="dialog" aria-modal="true" aria-label="저장 전 확인">
       <h2 class="text-lg font-bold text-slate-900">실제 출결 기록이 바뀝니다</h2>
-      <p class="mt-1 text-slate-600">어드민 출퇴근 기록과 앱에도 바뀐 값으로 보입니다.</p>
+      <p class="mt-1 text-slate-600">출퇴근 기록과 앱에도 반영됩니다.</p>
       <dl class="mt-4 border-y border-slate-200 py-3">
         <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ t.editing.person.name }} · {{ t.md(t.editing.line.date) }}</dt></div>
         <div class="mt-1.5 flex justify-between gap-3"><dt class="text-slate-500">지금</dt><dd class="tabular-nums text-slate-900">{{ saveSummary.before }}</dd></div>
@@ -415,7 +415,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       <div class="flex items-start justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-slate-900">활동일지 · {{ t.activityLoading ? '사람 불러오는 중' : `${t.activityPeople.length}명` }}</h2>
-          <p class="mt-1 text-sm text-slate-600">출퇴근 기록이 아니라 아래 시간표대로 모든 사람에게 같은 내용이 들어갑니다.</p>
+          <p class="mt-1 text-sm text-slate-600">출퇴근 기록과 관계없이 모두 같은 내용으로 들어갑니다.</p>
         </div>
         <button type="button" class="grid size-8 place-items-center text-lg text-slate-400 hover:text-slate-900" aria-label="닫기" @click="t.activityOpen = false">✕</button>
       </div>
@@ -442,7 +442,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
                 <th class="pr-3 font-normal">시작</th>
                 <th class="pr-3 font-normal">종료</th>
                 <th class="pr-5 text-right font-normal">시간</th>
-                <th class="w-full font-normal">교육·행사 이름 <span class="text-slate-400">배달이 아닌 날만</span></th>
+                <th class="w-full font-normal">교육·행사 이름 <span class="text-slate-400">있는 날만 입력</span></th>
                 <th />
               </tr>
             </thead>
@@ -462,7 +462,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
 
         <div>
           <h3 class="font-semibold text-slate-900">달 중간에 시작하거나 그만둔 사람</h3>
-          <p class="mt-1 text-sm text-slate-600">활동 기간 밖의 줄은 비우고 시간에서 뺍니다. 근무표 배정에 종료일이 있으면 마지막 활동일로 미리 들어옵니다.</p>
+          <p class="mt-1 text-sm text-slate-600">활동 기간 밖의 날은 빈칸으로 나오고 시간에서 빠집니다.</p>
           <div v-for="p in activityPartial" :key="p.directoryId" class="mt-2 flex items-center gap-2 text-sm">
             <span class="w-24 font-medium text-slate-900">{{ p.name }}</span>
             <input :value="t.activitySpanOf(p.directoryId).from ?? ''" type="date" :min="`${t.month}-01`" :max="monthLast" :class="[INPUT, 'h-9 w-40']" :aria-label="`${p.name} 시작일`" @input="t.setActivitySpan(p.directoryId, 'from', ($event.target as HTMLInputElement).value)" />
@@ -516,7 +516,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
       </div>
       <div class="mt-3 space-y-1.5 leading-relaxed text-slate-700">
         <p v-for="(n, i) in t.precheckNotes" :key="i">{{ n }}</p>
-        <p v-if="!t.hourlyWage && t.precheck.kind === 'payslip'">시급이 정해지지 않아 금액이 0원으로 나옵니다.</p>
+        <p v-if="!t.hourlyWage && t.precheck.kind === 'payslip'">시급이 없어 금액이 0원으로 나옵니다.</p>
         <p v-if="!t.printPeople.length">인쇄할 사람을 골라 주세요.</p>
         <p v-else-if="!t.precheckNotes.length">바로 인쇄할 수 있습니다.</p>
       </div>
@@ -567,14 +567,14 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           <label v-else :class="LABEL">시급 (원, 이 컴퓨터에만 저장)<input :value="t.localWage || ''" type="number" min="0" placeholder="정하지 않음" :class="INPUT" @input="t.localWage = Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)" /></label>
         </div>
         <p class="mt-2 text-sm leading-relaxed text-slate-500">
-          근무시간은 근무표를 따릅니다. 4시간 근무는 {{ hoursText(Math.max(0, 240 - (Number(t.settingsDraft.breakMinutes) || 0))) }}으로 계산하고 급여에도 똑같이 들어갑니다.
+          4시간 근무는 {{ hoursText(Math.max(0, 240 - (Number(t.settingsDraft.breakMinutes) || 0))) }}으로 계산되며 급여에도 반영됩니다.
           <template v-if="t.siteRate !== null">시급은 급여 화면에서 바꿉니다.</template>
-          <template v-else>급여 화면의 월 시급이 없거나 볼 권한이 없어 여기 넣은 시급으로 계산합니다.</template>
+          <template v-else>급여 화면의 시급을 확인할 수 없어 여기 넣은 시급으로 계산합니다.</template>
         </p>
 
         <!-- 다른 사람이 먼저 저장했을 때 — 덮어쓰지 않고 고르게 한다 -->
         <div v-if="t.settingsConflict" class="mt-4 border border-amber-200 bg-amber-50 px-4 py-3" role="alert">
-          <p class="font-semibold text-slate-900">다른 사람이 먼저 저장했습니다. 저장된 내용은 다음과 같습니다.</p>
+          <p class="font-semibold text-slate-900">다른 사람이 먼저 저장했습니다. 저장된 내용을 확인해 주세요.</p>
           <p class="mt-1 text-slate-700">
             <template v-if="t.twoTeams">오전반 「{{ t.settingsConflict.workContentAm }}」, 오후반 「{{ t.settingsConflict.workContentPm }}」</template>
             <template v-else>근무내용 「{{ t.settingsConflict.workContentAm || t.settingsConflict.workContentPm }}」</template>, 무급 휴게 {{ t.settingsConflict.unpaidBreakMinutes }}분
@@ -594,7 +594,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </span>
         </div>
       </form>
-      <p v-else class="mt-5 text-slate-600">근무내용과 휴게를 불러오지 못했습니다. 창을 닫고 새로고침해 주세요.</p>
+      <p v-else class="mt-5 text-slate-600">설정을 불러오지 못했습니다. 새로고침해 주세요.</p>
 
       <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">이 컴퓨터에만 저장되는 설정</h3>
       <div class="mt-3 grid grid-cols-2 gap-3">
@@ -616,7 +616,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
     <section :class="[DIALOG, 'w-[400px] text-[15px]']" role="dialog" aria-modal="true" aria-label="근무 예정">
       <h2 class="text-xl font-bold text-slate-900">{{ t.plannedInfo.person.name }}</h2>
       <p class="text-slate-600">{{ t.md(t.plannedInfo.line.date) }} · 근무 예정 {{ t.plannedInfo.line.planStart }}–{{ t.plannedInfo.line.planEnd }}</p>
-      <p class="mt-4 text-slate-700">쉬는 날이나 시간은 근무표에서 바꿉니다. 바꾸면 출근부에도 반영됩니다.</p>
+      <p class="mt-4 text-slate-700">쉬는 날과 시간은 근무표에서 바꿔 주세요.</p>
       <div class="mt-5 flex justify-end gap-2">
         <button type="button" :class="BTN" @click="t.plannedInfo = null">닫기</button>
         <NuxtLink to="/senior/roster" :class="BTN_PRIMARY">근무표 열기</NuxtLink>
@@ -628,7 +628,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
   <div v-if="t.bulkConfirm" :class="OVERLAY" @click.self="!t.bulkRunning && (t.bulkConfirm = null)">
     <section :class="[DIALOG, 'w-[440px] text-[15px]']" role="dialog" aria-modal="true" aria-label="여러 건 처리">
       <h2 class="text-lg font-bold text-slate-900">{{ t.bulkConfirm.rows.length }}건을 {{ t.bulkConfirm.action === 'present' ? '예정 시간대로 출근' : '결석' }}으로 바꿉니다</h2>
-      <p class="mt-1 text-slate-600">출결 기록이 바뀌고, 누가 고쳤는지 남습니다.</p>
+      <p class="mt-1 text-slate-600">출결 기록이 바뀌고, 고친 사람이 남습니다.</p>
       <ul class="mt-3 max-h-48 overflow-y-auto border border-slate-200 px-4 py-2 text-slate-700">
         <li v-for="r in t.bulkConfirm.rows" :key="t.rowKey(r)" class="py-0.5">{{ r.person.name }} · {{ t.md(r.line.date) }}</li>
       </ul>

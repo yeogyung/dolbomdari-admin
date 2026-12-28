@@ -222,7 +222,7 @@ export function adjustError(l: DayLine, delta: number, reason: string): string |
   const base = adjustBase(l)
   if (base === null) return '예정 근무시간이 없어 조정할 수 없습니다.'
   if (delta === 0 && !canConfirmAsIs(l)) return '−30분이나 +30분으로 조정해 주세요.'
-  if (base + delta <= 0) return '0분으로는 조정할 수 없습니다. 근무하지 않았으면 「출퇴근 시각」에서 결석으로 바꿔 주세요.'
+  if (base + delta <= 0) return '0분으로는 조정할 수 없습니다. 결석은 「출퇴근 시각」에서 바꿔 주세요.'
   if (base + delta > 1440) return '하루는 24시간을 넘을 수 없습니다.'
   if (!reason.trim()) return '조정한 이유를 적어 주세요.'
   return null

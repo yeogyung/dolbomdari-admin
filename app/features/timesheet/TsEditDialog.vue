@@ -129,7 +129,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div v-if="tab === 'minutes'" class="px-6 pt-4">
         <template v-if="!adjustable">
           <p class="text-slate-700">
-            {{ line.rawIn && line.rawOut ? '이 기록은 여기서 조정할 수 없습니다. 출퇴근 시각을 확인하거나 「출결 확인」에서 검토해 주세요.' : '출근과 퇴근이 모두 기록되어야 조정할 수 있습니다. 「출퇴근 시각」에서 먼저 채워 주세요.' }}
+            {{ line.rawIn && line.rawOut ? '여기서 조정할 수 없는 기록입니다. 출퇴근 시각이나 「출결 확인」을 확인해 주세요.' : '「출퇴근 시각」을 먼저 채워 주세요.' }}
           </p>
           <NuxtLink v-if="line.rawIn && line.rawOut" :to="reviewLink" class="mt-2 inline-block text-blue-700 hover:underline">출결 확인 열기</NuxtLink>
         </template>
@@ -156,14 +156,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <label class="mt-4 flex flex-col gap-1 text-sm text-slate-600">{{ canConfirmAsIs(line) ? '확인한 내용 (필수)' : '조정한 이유 (필수)' }}
             <input v-model="adjust.reason" maxlength="1000" class="h-10 rounded-md border border-slate-300 px-3 text-base text-slate-900" />
           </label>
-          <p v-if="canConfirmAsIs(line)" class="mt-2 text-sm text-slate-500">조정 없이 저장하면 위 시간 그대로 인정합니다.</p>
-          <p class="mt-2 text-sm text-slate-500">찍힌 출퇴근 시각은 바뀌지 않습니다. 조정 내역에 이름과 이유가 남습니다.</p>
+          <p v-if="canConfirmAsIs(line)" class="mt-2 text-sm text-slate-500">그대로 저장하면 위 시간으로 인정됩니다.</p>
+          <p class="mt-2 text-sm text-slate-500">출퇴근 시각은 그대로이고, 조정한 사람과 이유가 남습니다.</p>
         </template>
         <p v-if="error" class="mt-3 text-rose-700" role="alert">{{ error }}</p>
       </div>
 
       <div v-else class="px-6 pt-5">
-        <p v-if="line.review" class="mb-3 text-sm text-slate-600">인정시간을 확인해 둔 날입니다. 시각을 고치면 인정시간을 다시 확인해야 합니다.</p>
+        <p v-if="line.review" class="mb-3 text-sm text-slate-600">시각을 고치면 인정시간을 다시 확인해 주세요.</p>
         <div class="mb-2 flex items-center justify-between">
           <p class="text-sm text-slate-600">이 날은</p>
           <button v-if="canOffDay" type="button" class="text-sm text-blue-700 hover:underline" title="출결 기록은 그대로 두고 출근부에서만 뺍니다" :disabled="saving" @click="emit('offday')">원래 쉬는 날이에요</button>
