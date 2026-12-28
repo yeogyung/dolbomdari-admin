@@ -3,7 +3,7 @@
   정상은 조용한 ✓, 고쳐야 할 칸만 붉게. 칸을 누르면 'edit', 이름을 누르면 'person' 을 올린다.
 -->
 <script setup lang="ts">
-import { hmText, isEarly, isLate, ISSUE_LABELS, isOffDay, problemsOf, signed, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet, type Team } from './calc'
+import { hmText, isEarly, isLate, ISSUE_LABELS, isOffDay, isPlanned, problemsOf, signed, WEEKDAY_KO, weekdayOf, type DayLine, type PersonSheet, type Team } from './calc'
 
 const props = defineProps<{
   sheets: PersonSheet[]
@@ -89,7 +89,7 @@ function tip(p: PersonSheet, l: DayLine) {
   if (l.lateBy) parts.push(`${l.lateBy}분 늦게 옴`)
   if (l.earlyBy) parts.push(`${l.earlyBy}분 일찍 감`)
   if (l.kind === 'worked') parts.push(`인정시간 ${hmText(l.minutes)}${l.adjusted ? ` (${signed(l.adjusted)}분 조정)` : ''}`)
-  if (l.kind === 'pending') parts.push('오늘 근무라 아직 합계에 넣지 않았습니다')
+  if (l.kind === 'pending') parts.push(isPlanned(l) ? '근무가 끝나기 전이라 예정 시간으로 합계에 넣었습니다' : '근무 시간이 끝났는데 기록이 빠져 있어 합계에 넣지 않았습니다')
   for (const i of problemsOf(l)) parts.push(ISSUE_LABELS[i])
   if (l.issues.includes('edited')) parts.push('담당자가 고친 기록')
   if (l.memo) parts.push(`메모: ${l.memo}`)

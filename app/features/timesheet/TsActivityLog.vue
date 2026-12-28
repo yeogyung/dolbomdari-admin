@@ -90,7 +90,8 @@ const rowHeight = (p: ActivitySheet) => `${Math.floor((27 * ACTIVITY_ROWS) / Mat
 <style>
 .al-docs { font-family: 'Noto Serif KR', 'Batang', 'AppleMyungjo', serif; color: #111; font-size: 10.5pt; line-height: 1.3; }
 .al-docs .al-page { background: #fff; width: 186mm; min-height: 263mm; box-sizing: border-box; }
-.al-docs table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* 100% 로 두면 인쇄할 때 오른쪽 끝 선이 잘린다 */
+.al-docs table { width: calc(100% - 2px); border-collapse: collapse; table-layout: fixed; }
 .al-docs .al-title { text-align: center; font-size: 19pt; font-weight: 700; margin: 0 0 9pt; letter-spacing: 1pt; }
 .al-docs .al-title span { display: inline-block; padding: 0 14pt 3pt; box-shadow: 0 1.5px 0 #111, 0 4px 0 #fff, 0 5.5px 0 #111; }
 .al-docs th, .al-docs td { border: 1px solid #222; padding: 3pt 3pt; text-align: center; font-weight: 400; }
@@ -107,7 +108,7 @@ const rowHeight = (p: ActivitySheet) => `${Math.floor((27 * ACTIVITY_ROWS) / Mat
 .al-docs .al-foot { margin-top: -1px; }
 .al-docs .al-foot td { font-size: 12pt; padding: 5pt 6pt; }
 .al-docs .l { text-align: left !important; }
-.al-docs .al-confirm { display: flex; align-items: flex-start; justify-content: space-between; gap: 10pt; margin-top: 7pt; }
+.al-docs .al-confirm { margin-right: 2px; display: flex; align-items: flex-start; justify-content: space-between; gap: 10pt; margin-top: 7pt; }
 .al-docs .al-confirm p { margin: 2pt 0 0; font-size: 9.5pt; line-height: 1.7; }
 .al-docs .al-confirm table { width: 37%; flex: none; }
 .al-docs .al-confirm th { width: 30%; font-size: 10.5pt; }

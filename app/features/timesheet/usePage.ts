@@ -143,8 +143,13 @@ export function useTimesheetPage() {
   const workContent = computed(() => ({ am: settings.value?.workContentAm ?? '', pm: settings.value?.workContentPm ?? '' }))
   /** 급여 화면(HR)의 이 근무지·이 달 월 시급. 없으면 null(급여 관리 근무지가 아니거나 권한이 없음) — 그때만 localWage 를 쓴다 */
   const siteRate = ref<number | null>(null)
+  /** 시급 조회 상태. 끝나기 전이나 실패했을 때는 이 컴퓨터의 시급이 섞이므로 금액을 보이거나 출력하지 않는다 */
+  const rateState = ref<'loading' | 'ready' | 'failed'>('loading')
+  const wageReady = computed(() => rateState.value === 'ready')
   const hrApi = useHrApi()
   async function loadRate(my: number) {
+    // 이미 읽은 시급이 있으면 다시 읽는 동안 그 값을 그대로 쓴다
+    if (rateState.value !== 'ready') rateState.value = 'loading'
     try {
       const access = await hrApi.access()
       let rate: number | null = null
@@ -156,11 +161,15 @@ export function useTimesheetPage() {
       }
       if (my !== seq) return
       siteRate.value = rate
-    } catch (e) {
-      // 못 읽으면 앞에 읽은 값을 그대로 둔다. 시급은 이 컴퓨터에 넣은 값으로 계산한다
+      rateState.value = 'ready'
+    } catch (e: any) {
+      if (my !== seq) return
       console.error('[timesheet] HR 시급 조회 실패', e)
+      // 권한이 없는 사람은 원래 이 컴퓨터에 넣은 시급을 쓴다. 그 밖의 실패는 맞는 시급을 알 수 없다
+      if (rateState.value !== 'ready') rateState.value = e?.statusCode === 403 ? 'ready' : 'failed'
     }
   }
+  const retryRate = () => loadRate(seq)
   const hourlyWage = computed(() => siteRate.value ?? localWage.value)
   /** 사람별 배정(근무표) — 활동일지의 사람·활동 기간에 쓴다 */
   const assignedPeriods = ref<Record<string, { weekdays: number[]; from: string | null; to: string | null; start: string; end: string }[]>>({})
@@ -204,6 +213,10 @@ export function useTimesheetPage() {
       assignedPeriods.value = {}
       settings.value = null
       siteRate.value = null
+      rateState.value = 'loading'
+      // 앞 근무지·달에서 인쇄한 서류를 비운다 — 브라우저에서 바로 인쇄(Ctrl+P)해도 옛 기록이 나오지 않게
+      printIds.value = []
+      printKind.value = 'timesheet'
       restore()
     }
     const site = worksiteId.value
@@ -222,7 +235,7 @@ export function useTimesheetPage() {
         loadAssignments(site, first, last).catch(() => ({})),
       ])
       if (my !== seq) return
-      settings.value = sheet.settings
+      applySettings(sheet.settings)
       serverDays.value = sheet.days
       shifts.value = all
       plannedRows.value = planned.rows
@@ -764,6 +777,13 @@ export function useTimesheetPage() {
     settingsError.value = ''
     settingsConflict.value = null
   }
+  /** 새로 읽은 설정을 넣는다. 설정 창이 열려 있으면 입력 칸도 읽은 값으로 채운다 */
+  function applySettings(next: TimesheetSettings) {
+    // 고치던 중이면 그대로 둔다 — 저장 번호가 옛것이라 그사이 다른 사람이 저장했으면 서버가 충돌로 알려 준다
+    if (settings.value && settingsOpen.value && settingsDirty.value) return
+    settings.value = next
+    if (settingsOpen.value) resetSettingsDraft()
+  }
   function fillLocalWorkContent() {
     if (localWorkContent.value) settingsDraft.value = { ...settingsDraft.value, ...localWorkContent.value }
   }
@@ -823,7 +843,9 @@ export function useTimesheetPage() {
   const focusId = ref('')
   const focused = computed(() => sheets.value.find((p) => p.directoryId === focusId.value) ?? sheets.value[0] ?? null)
   const births = computed(() => Object.fromEntries(Object.entries(overrides.value).map(([id, o]) => [id, o.birth])))
-  const printTargets = ref<PersonSheet[]>([])
+  /** 인쇄할 사람. 기록은 지금 화면의 것을 쓴다 */
+  const printIds = ref<string[]>([])
+  const printTargets = computed(() => sheets.value.filter((p) => printIds.value.includes(p.directoryId)))
   const printKind = ref<'timesheet' | 'payslip' | 'activity'>('timesheet')
   /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
   const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
@@ -846,6 +868,7 @@ export function useTimesheetPage() {
     return notes
   })
   function doPrint(kind: 'timesheet' | 'payslip', only?: PersonSheet) {
+    if (kind === 'payslip' && !wageReady.value) return
     printPicked.value = new Set(sheets.value.map((s) => s.directoryId))
     precheck.value = { kind, only }
   }
@@ -854,7 +877,7 @@ export function useTimesheetPage() {
     const people = printPeople.value
     if (!p || !people.length) return
     printKind.value = p.kind
-    printTargets.value = people
+    printIds.value = people.map((x) => x.directoryId)
     precheck.value = null
     await nextTick()
     // 서식의 기관 로고가 다 읽힌 뒤 인쇄 창을 연다
@@ -1022,6 +1045,7 @@ export function useTimesheetPage() {
   /** 임금명세서 엑셀 — 기관 「급여명세서」 시트 모양으로 1인 1장 */
   const payslipBusy = ref(false)
   async function exportPayslipXlsx(only?: PersonSheet) {
+    if (!wageReady.value) return
     payslipBusy.value = true
     try {
       const targets = only ? [only] : sheets.value
@@ -1042,6 +1066,7 @@ export function useTimesheetPage() {
   }
 
   function exportLedger() {
+    if (!wageReady.value) return
     const rows = sheets.value.map((p, i) => ({
       no: i + 1,
       name: p.name,
@@ -1092,6 +1117,9 @@ export function useTimesheetPage() {
     plannedError,
     localWage,
     hourlyWage,
+    rateState,
+    wageReady,
+    retryRate,
     editTab,
     adjustForm,
     saveAdjust,

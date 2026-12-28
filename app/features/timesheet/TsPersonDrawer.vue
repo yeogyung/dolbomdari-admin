@@ -6,7 +6,7 @@
 import type { AttendanceChange } from '~/types/dbo'
 import { describeChange } from '~/utils/attendanceState'
 import { fmtStamp } from '~/utils/dbo'
-import { docTimeText, hmText, isEarly, isLate, ISSUE_LABELS, problemsOf, signed, WEEKDAY_KO, weekdayOf, weekdaysText, type DayLine, type PersonSheet } from './calc'
+import { docTimeText, hmText, isEarly, isLate, isPlanned, ISSUE_LABELS, problemsOf, signed, WEEKDAY_KO, weekdayOf, weekdaysText, type DayLine, type PersonSheet } from './calc'
 
 const props = defineProps<{
   person: PersonSheet
@@ -122,7 +122,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <td class="whitespace-nowrap py-2.5 pl-6">{{ md(l.date) }} <span class="text-slate-400">{{ wd(l.date) }}</span></td>
                 <td class="px-3 text-slate-500">{{ l.rawIn || l.rawOut ? `${l.rawIn ?? ''}~${l.rawOut ?? ''}` : '' }}</td>
                 <td class="px-3">{{ l.kind === 'unknown' || l.kind === 'moved' ? '' : docTimeText(l) }}{{ l.adjusted && (l.kind === 'worked' || l.kind === 'planned') ? ` (${signed(l.adjusted)}분)` : '' }}</td>
-                <td class="px-3 text-right">{{ l.kind === 'worked' || l.kind === 'planned' ? hmText(l.minutes) : '' }}<span v-if="l.adjusted" class="ml-1 font-semibold text-blue-700">{{ signed(l.adjusted) }}</span></td>
+                <td class="px-3 text-right">{{ l.kind === 'worked' || isPlanned(l) ? hmText(l.minutes) : '' }}<span v-if="l.adjusted" class="ml-1 font-semibold text-blue-700">{{ signed(l.adjusted) }}</span></td>
                 <td class="pl-4"><span :class="stateOf(l).cls">{{ stateOf(l).text }}</span><span v-if="l.memo && l.kind !== 'planned'" class="text-slate-500">{{ stateOf(l).text ? ' · ' : '' }}{{ l.memo }}</span></td>
                 <td class="whitespace-nowrap pr-6 text-right">
                   <button v-if="historyCount(l)" type="button" class="text-slate-500 hover:text-blue-700 hover:underline" :aria-expanded="open.has(keyOf(l))" @click.stop="toggle(keyOf(l))">

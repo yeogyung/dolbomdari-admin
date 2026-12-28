@@ -43,8 +43,8 @@ const FILTERS = computed(() => [
 /** 출력 메뉴 — 서류 하나에 한 줄, 형식은 오른쪽 버튼으로 고른다 */
 const ALL_MENU = [
   { label: '출근부', actions: [{ how: '인쇄', run: () => t.doPrint('timesheet') }, { how: '한글', run: () => t.exportHwpx() }] },
-  { label: '임금명세서', actions: [{ how: '인쇄', run: () => t.doPrint('payslip') }, { how: '엑셀', run: () => t.exportPayslipXlsx() }] },
-  { label: '임금지급대장', actions: [{ how: '엑셀', run: () => t.exportLedger() }] },
+  { label: '임금명세서', wage: true, actions: [{ how: '인쇄', run: () => t.doPrint('payslip') }, { how: '엑셀', run: () => t.exportPayslipXlsx() }] },
+  { label: '임금지급대장', wage: true, actions: [{ how: '엑셀', run: () => t.exportLedger() }] },
   { label: '활동일지', actions: [{ how: '열기', run: () => t.openActivity() }] },
 ]
 const MENU = computed(() => ALL_MENU.filter((m) => t.sheets.length || m.label === '활동일지'))
@@ -181,9 +181,10 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
               <li v-for="m in MENU" :key="m.label" class="flex items-center justify-between px-4 py-1.5">
                 <span class="text-slate-900">{{ m.label }}</span>
                 <span class="flex gap-1.5">
-                  <button v-for="a in m.actions" :key="a.how" type="button" class="rounded border border-slate-300 px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-50" :aria-label="`${m.label} ${a.how}`" @click="pick(a.run)">{{ a.how }}</button>
+                  <button v-for="a in m.actions" :key="a.how" type="button" class="rounded border border-slate-300 px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50" :disabled="m.wage && !t.wageReady" :aria-label="`${m.label} ${a.how}`" @click="pick(a.run)">{{ a.how }}</button>
                 </span>
               </li>
+              <li v-if="t.sheets.length && !t.wageReady" class="px-4 py-1.5 text-sm text-slate-500">{{ t.rateState === 'failed' ? '시급을 불러오지 못했습니다.' : '시급을 불러오는 중입니다.' }}</li>
             </ul>
           </template>
         </div>
@@ -213,7 +214,11 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         <button v-else type="button" :class="BTN_PRIMARY" @click="t.doPrint('timesheet')">출근부 출력</button>
       </div>
 
-      <p v-if="!t.hourlyWage" class="text-slate-700">
+      <p v-if="t.rateState === 'failed'" class="flex items-center gap-3 text-rose-700" role="alert">
+        시급을 불러오지 못해 지급액을 계산할 수 없습니다.
+        <button type="button" :class="BTN" @click="t.retryRate">다시 시도</button>
+      </p>
+      <p v-else-if="t.wageReady && !t.hourlyWage" class="text-slate-700">
         시급이 없어 지급액이 계산되지 않았습니다.
         <button type="button" class="text-blue-700 hover:underline" @click="openSettings">설정에서 시급 넣기</button>
       </p>
@@ -225,7 +230,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         :today="t.now.today"
         :show-hours="showHours"
         :show-edited="showEdited"
-        :no-wage="!t.hourlyWage"
+        :no-wage="!t.wageReady || !t.hourlyWage"
         @edit="t.openEditor"
         @person="openPerson"
       />
@@ -340,7 +345,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
               {{ k[1] }}
             </button>
           </div>
-          <button type="button" :class="BTN" @click="t.doPrint(t.docKind, t.panelPerson!)">이 사람만 인쇄</button>
+          <button type="button" :class="BTN" :disabled="t.docKind === 'payslip' && !t.wageReady" @click="t.doPrint(t.docKind, t.panelPerson!)">이 사람만 인쇄</button>
         </div>
         <details v-if="t.docKind === 'payslip'" class="mt-4 border border-slate-300 bg-white">
           <summary class="cursor-pointer px-4 py-2.5 text-slate-700">생년월일, 수당, 공제 넣기</summary>
@@ -353,7 +358,8 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </label>
           </div>
         </details>
-        <div class="mx-auto mt-4 w-fit bg-white shadow [zoom:0.94]">
+        <p v-if="t.docKind === 'payslip' && !t.wageReady" class="py-10 text-center text-slate-500">{{ t.rateState === 'failed' ? '시급을 불러오지 못했습니다.' : '시급을 불러오는 중입니다.' }}</p>
+        <div v-else class="mx-auto mt-4 w-fit bg-white shadow [zoom:0.94]">
           <TsDocuments
             :kind="t.docKind"
             :sheets="[t.panelPerson]"
@@ -564,12 +570,13 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
         <div class="mt-3 grid grid-cols-2 gap-3">
           <label :class="LABEL">하루 무급 휴게 (분)<input v-model.number="t.settingsDraft.breakMinutes" type="number" min="0" :max="BREAK_MAX" :class="INPUT" /></label>
           <div v-if="t.siteRate !== null" :class="LABEL">시급<span class="flex h-10 items-center text-[15px] text-slate-900">{{ t.won(t.siteRate) }}원</span></div>
+          <div v-else-if="!t.wageReady" :class="LABEL">시급<span class="flex h-10 items-center text-[15px] text-slate-500">{{ t.rateState === 'failed' ? '불러오지 못함' : '불러오는 중' }}</span></div>
           <label v-else :class="LABEL">시급 (원, 이 컴퓨터에만 저장)<input :value="t.localWage || ''" type="number" min="0" placeholder="정하지 않음" :class="INPUT" @input="t.localWage = Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)" /></label>
         </div>
         <p class="mt-2 text-sm leading-relaxed text-slate-500">
           4시간 근무는 {{ hoursText(Math.max(0, 240 - (Number(t.settingsDraft.breakMinutes) || 0))) }}으로 계산되며 급여에도 반영됩니다.
           <template v-if="t.siteRate !== null">시급은 급여 화면에서 바꿉니다.</template>
-          <template v-else>급여 화면의 시급을 확인할 수 없어 여기 넣은 시급으로 계산합니다.</template>
+          <template v-else-if="t.wageReady">급여 화면의 시급을 확인할 수 없어 여기 넣은 시급으로 계산합니다.</template>
         </p>
 
         <!-- 다른 사람이 먼저 저장했을 때 — 덮어쓰지 않고 고르게 한다 -->
@@ -594,7 +601,7 @@ const DIALOG = 'max-w-full rounded-lg bg-white p-6 shadow-xl'
           </span>
         </div>
       </form>
-      <p v-else class="mt-5 text-slate-600">설정을 불러오지 못했습니다. 새로고침해 주세요.</p>
+      <p v-else class="mt-5 text-slate-600">{{ t.loading ? '설정을 불러오는 중입니다.' : '설정을 불러오지 못했습니다. 새로고침해 주세요.' }}</p>
 
       <h3 class="mt-6 border-b border-slate-200 pb-1.5 font-semibold text-slate-900">이 컴퓨터에만 저장되는 설정</h3>
       <div class="mt-3 grid grid-cols-2 gap-3">
