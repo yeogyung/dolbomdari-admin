@@ -214,6 +214,9 @@ export function useTimesheetPage() {
       settings.value = null
       siteRate.value = null
       rateState.value = 'loading'
+      // 앞 근무지·달에서 인쇄한 서류를 비운다 — 브라우저에서 바로 인쇄(Ctrl+P)해도 옛 기록이 나오지 않게
+      printIds.value = []
+      printKind.value = 'timesheet'
       restore()
     }
     const site = worksiteId.value
@@ -840,7 +843,9 @@ export function useTimesheetPage() {
   const focusId = ref('')
   const focused = computed(() => sheets.value.find((p) => p.directoryId === focusId.value) ?? sheets.value[0] ?? null)
   const births = computed(() => Object.fromEntries(Object.entries(overrides.value).map(([id, o]) => [id, o.birth])))
-  const printTargets = ref<PersonSheet[]>([])
+  /** 인쇄할 사람. 기록은 지금 화면의 것을 쓴다 */
+  const printIds = ref<string[]>([])
+  const printTargets = computed(() => sheets.value.filter((p) => printIds.value.includes(p.directoryId)))
   const printKind = ref<'timesheet' | 'payslip' | 'activity'>('timesheet')
   /** 출력 전 점검(Toast: 열린 기록이 있으면 승인 막음 · Homebase: 급여 전 점검) — 막지는 않고 남은 일을 보여 준다 */
   const precheck = ref<{ kind: 'timesheet' | 'payslip'; only?: PersonSheet } | null>(null)
@@ -872,7 +877,7 @@ export function useTimesheetPage() {
     const people = printPeople.value
     if (!p || !people.length) return
     printKind.value = p.kind
-    printTargets.value = people
+    printIds.value = people.map((x) => x.directoryId)
     precheck.value = null
     await nextTick()
     // 서식의 기관 로고가 다 읽힌 뒤 인쇄 창을 연다
