@@ -116,12 +116,21 @@ describe('정리할 기록', () => {
     expect(isBulkable(line('end_missing'))).toBe(true)
     expect(isBulkable(line('early_leave'))).toBe(false)
   })
-  it('오늘 아직 안 찍었거나 근무 중이면 문제로 세지 않고, 합계에도 넣지 않는다', () => {
-    const none = line('no_record', { workDate: now.today, startedAt: null, endedAt: null })
-    const working = line('end_missing', { workDate: now.today, startedAt: `${now.today}T10:00:00+09:00`, endedAt: null })
-    expect([none.kind, working.kind]).toEqual(['pending', 'pending'])
-    expect(sheet([none, working]).minutes).toBe(0)
-    expect(docTimeText(none)).toBe('')
+  it('오늘 근무가 끝나기 전이면 문제로 세지 않고 예정 시간으로 합계와 서류에 넣는다', () => {
+    const today = { workDate: now.today, minutes: null, plannedMinutes: 240, endedAt: null }
+    const none = line('no_record', { ...today, startedAt: null })
+    const working = line('end_missing', { ...today, startedAt: `${now.today}T10:00:00+09:00` })
+    for (const l of [none, working]) {
+      const p = sheet([l])
+      expect([l.kind, p.issueCount, p.workedDays, p.plannedDays, p.plannedMinutes]).toEqual(['pending', 0, 0, 1, 240])
+      expect(docTimeText(l)).toBe('10:00~14:00')
+    }
+  })
+  it('오늘 근무 시간이 끝났는데 기록이 빠져 있으면 예정으로 채우지 않는다', () => {
+    const d = day('no_record', { workDate: now.today, startedAt: null, endedAt: null, minutes: null, plannedMinutes: 240 })
+    const l = dayLine(d, { ...now, nowMinutes: 14 * 60 })
+    const p = sheet([l])
+    expect([l.kind, p.plannedDays, p.plannedMinutes, docTimeText(l)]).toEqual(['pending', 0, 0, ''])
   })
   it('오늘도 예정 퇴근 1시간이 지나면 퇴근 누락이다', () => {
     const d = day('end_missing', { workDate: now.today, startedAt: `${now.today}T10:00:00+09:00`, endedAt: null })

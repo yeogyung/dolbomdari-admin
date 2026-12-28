@@ -26,7 +26,7 @@ export interface DayLine {
   /** 출결 근무 id. 예정(내일부터) 줄은 null — 고칠 기록이 아직 없다 */
   shiftId: string | null
   date: string
-  /** pending = 오늘 아직 기록이 없거나 근무 중. 정리할 기록도 합계도 아니다 */
+  /** pending = 오늘 아직 기록이 없거나 근무 중. 정리할 기록이 아니다. 근무가 끝나기 전이면 예정 시간(minutes)을 합계에 넣고, 끝난 뒤에는 0 */
   kind: 'worked' | 'absent' | 'excused' | 'planned' | 'unknown' | 'pending' | 'moved' | 'suspended'
   team: Team
   /** 원본 시각 'HH:MM' */
@@ -161,7 +161,8 @@ export function dayLine(d: HrDay, now: Now): DayLine {
   }
   if (d.workDate === now.today) {
     const working = issue === 'missing_checkout' && now.nowMinutes < toMin(planEnd) + TODAY_GRACE
-    if (issue === 'no_record' || working) return { ...line, kind: 'pending' }
+    // 끝나기 전에는 내일 이후처럼 예정 시간으로 센다. 끝났는데 기록이 빠져 있으면 예정으로 채우지 않는다
+    if (issue === 'no_record' || working) return { ...line, kind: 'pending', minutes: now.nowMinutes < toMin(planEnd) ? (plannedMinutes ?? 0) : 0 }
   }
   // 모르는 상태(새 서버)도 조용히 넘기지 않고 확인할 기록으로 둔다
   return { ...line, issues: [...line.issues, issue ?? 'odd_time'] }
@@ -200,6 +201,9 @@ export function datesOfMonth(month: string): string[] {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
   return Array.from({ length: last }, (_, i) => `${month}-${pad(i + 1)}`)
 }
+
+/** 예정 시간으로 세는 근무 — 내일부터의 예정과 아직 끝나지 않은 오늘 근무 */
+export const isPlanned = (l: DayLine) => l.kind === 'planned' || (l.kind === 'pending' && l.minutes > 0)
 
 /** 문제(고친 기록 표시는 빼고) */
 export const problemsOf = (l: DayLine) => l.issues.filter((i) => i !== 'edited')
@@ -285,7 +289,7 @@ export function buildPersonSheet(p: PersonInput, hourlyWage: number): PersonShee
     .sort((a, b) => a.date.localeCompare(b.date) || a.planStart.localeCompare(b.planStart))
   const worked = lines.filter((l) => l.kind === 'worked')
   const workedDates = new Set(worked.map((l) => l.date))
-  const planned = lines.filter((l) => l.kind === 'planned')
+  const planned = lines.filter(isPlanned)
   const minutes = worked.reduce((s, l) => s + l.minutes, 0)
   const plannedMinutes = planned.reduce((s, l) => s + l.minutes, 0)
   const educationMinutes = p.educationMinutes ?? 0
@@ -307,7 +311,7 @@ export function buildPersonSheet(p: PersonInput, hourlyWage: number): PersonShee
     weekdays: [...new Set(lines.map((l) => weekdayOf(l.date)))].sort(),
     lines,
     workedDays: workedDates.size,
-    plannedDays: daysOf(planned),
+    plannedDays: daysOf(planned.filter((l) => !workedDates.has(l.date))),
     absentDays: daysOf(lines.filter((l) => l.kind === 'absent')),
     minutes,
     plannedMinutes,
@@ -339,7 +343,7 @@ export const docRowHeight = (rows: number, base = 2758) => Math.floor((base * BA
 /** 일자 칸이 좁아(서식 그대로) 요일 없이 월/일만 */
 export const docMd = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
 export const docContent = (l: DayLine, c: { am: string; pm: string }) =>
-  l.kind === 'worked' || l.kind === 'planned' ? (l.team === 'am' ? c.am : c.pm) : ''
+  l.kind === 'worked' || isPlanned(l) ? (l.team === 'am' ? c.am : c.pm) : ''
 /** 비고 칸 — 서식대로 빈칸. 한 사람이 두 장일 때만 쪽 번호 */
 export const docNote = (page: number, count: number) => (count > 1 ? `${page + 1}/${count}쪽` : '')
 /** 근무 결과 칸은 좁다 — 「52시간 30분」은 두 줄이 되므로 「52시간30분」으로 붙여 쓴다 */
@@ -365,7 +369,7 @@ export function docTimeText(l: DayLine): string {
   if (l.kind === 'absent') return '/'
   if (l.kind === 'excused') return '인정 결석'
   if (l.kind === 'suspended') return '출근 중단'
-  if (l.kind === 'pending' || l.kind === 'unknown') return ''
+  if ((l.kind === 'pending' && !isPlanned(l)) || l.kind === 'unknown') return ''
   return `${l.inTime}~${l.outTime}`
 }
 
