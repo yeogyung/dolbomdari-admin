@@ -1,4 +1,4 @@
-// 롤별 사이드바 메뉴와 라우트 가드 판정 — 담당자는 대시보드·명부·근무지·근무표·출퇴근·조정 요청·휴무·리포트·공지·채팅·FAQ·AI 문서만 본다
+// 롤별 사이드바 메뉴와 라우트 가드 판정 — 담당자는 대시보드·명부·근무지·근무표·출퇴근·출근부·조정 요청·휴무·리포트·공지·채팅·FAQ·AI 문서만 본다
 import { describe, expect, it } from 'vitest'
 import { getApps, hrMenuVisible, hrWorkVisible, managerAllows, phoneAllows, phoneHome, roleAllows, worksiteAllows } from '../shared/nav'
 
@@ -9,7 +9,7 @@ describe('getApps', () => {
   // QA 2026-11-07 MGR-03 · MGR-04, 결정 D4 — 대시보드·리포트를 맡은 근무지로 좁혀 연다
   // QA 2026-11-07 MGR-01·02·05 · SHIFT-08 — 근무표·공지·채팅·FAQ·AI 문서를 담당자에게도 연다(앱과 같은 API·권한)
   // 2026-11-11 — 명부 관리·근무지·수요처를 맡은 근무지만 읽기로 연다
-  it('담당자는 시니어 앱의 대시보드·명부·근무지·근무표·출퇴근·조정 요청·휴무·리포트·공지·채팅·FAQ·AI 문서만 본다', () => {
+  it('담당자는 시니어 앱의 대시보드·명부·근무지·근무표·출퇴근·출근부·조정 요청·휴무·리포트·공지·채팅·FAQ·AI 문서만 본다', () => {
     const apps = getApps('manager')
     expect(apps.map((a) => a.key)).toEqual(['senior'])
     expect(apps[0]!.home).toBe('/senior/attendance')
@@ -19,6 +19,7 @@ describe('getApps', () => {
       '/senior/worksites',
       '/senior/roster',
       '/senior/attendance',
+      '/senior/timesheet',
       '/senior/attendance-requests',
       '/senior/holidays',
       '/senior/reports',
@@ -35,6 +36,13 @@ describe('getApps', () => {
     expect(paths('master')).toContain('/senior/attendance-requests')
     expect(paths('worksite')).not.toContain('/senior/attendance-requests')
     expect(paths('org')).not.toContain('/senior/attendance-requests')
+  })
+
+  it('출근부 메뉴는 master·담당자에게만 있다', () => {
+    expect(paths('master')).toContain('/senior/timesheet')
+    expect(paths('manager')).toContain('/senior/timesheet')
+    expect(paths('worksite')).not.toContain('/senior/timesheet')
+    expect(paths('org')).not.toContain('/senior/timesheet')
   })
 
   it('휴무 관리는 master 운영 메뉴에도 있다', () => {

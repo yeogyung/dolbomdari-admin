@@ -33,7 +33,8 @@ import type {
   DocumentVersionCreated,
   MonthlyReport,
 } from '~/types/dbo'
-import type { HrPermission, HrSetup } from '~/types/hr'
+import type { HrDay, HrPermission, HrSetup } from '~/types/hr'
+import type { TimesheetSettings } from '~/features/timesheet/settings'
 import type { DocumentCreateBody } from '~/utils/documentImport'
 import type { Roster } from '~/utils/roster'
 import type { RoomFilterQuery } from '~/utils/roomFilters'
@@ -258,8 +259,8 @@ export function useDboAdmin() {
     deleteAssignment: (id: string) => req<{ ok: true }>(`/assignments/${id}`, { method: 'DELETE' }),
 
     /* 근무표(QA SHIFT-03·05·07·08) — 근무지 하나 × 기간(최대 42일). 담당자는 맡은 곳을 고치고, 수요처는 자기 곳을 읽기만 한다 */
-    roster: (worksiteId: string, from: string, to: string) =>
-      req<Roster>('/roster', { query: { worksiteId, from, to } }),
+    roster: (worksiteId: string, from: string, to: string, options?: { includePlanned: '1' }) =>
+      req<Roster>('/roster', { query: { worksiteId, from, to, ...options } }),
     /** 그날만 쉼·다른 시간(결정 D32). 시니어에게 알림이 간다(결정 D33) */
     setAssignmentDay: (
       id: string,
@@ -269,6 +270,20 @@ export function useDboAdmin() {
     /** 그날을 배정대로 되돌린다 */
     revertAssignmentDay: (id: string, date: string) =>
       req<{ ok: true }>(`/assignments/${id}/days/${date}`, { method: 'DELETE' }),
+
+    /* 출근부 — 날짜별 인정시간(급여와 같은 값)과 근무지·월별 근무내용·무급 휴게. 수요처는 403 */
+    timesheet: (worksiteId: string, month: string) =>
+      req<{ settings: TimesheetSettings; days: HrDay[] }>('/timesheet', { query: { worksiteId, month } }),
+    /** 다른 사람이 먼저 저장했으면 409 settings_conflict, 급여를 확정한 달의 휴게를 바꾸면 409 month_confirmed */
+    saveTimesheetSettings: (
+      body: Pick<TimesheetSettings, 'workContentAm' | 'workContentPm' | 'unpaidBreakMinutes' | 'version'> & {
+        worksiteId: string
+        month: string
+      },
+    ) => req<{ settings: TimesheetSettings }>('/timesheet/settings', { method: 'PUT', body }),
+    /** 인정시간 30분 단위 조정 — 운영관리자와 그 근무지 담당자. 0 은 조퇴·원본 변경을 예정 시간 그대로 인정한다. 본 값이 그사이 바뀌었으면 409 hr_minutes_changed */
+    adjustMinutes: (body: { shiftId: string; adjustMinutes: number; expectedMinutes: number; reason: string }) =>
+      req<{ ok: true }>('/timesheet/adjust', { method: 'POST', body }),
 
     /* 출결 — 읽기는 worksite 범위 제한, 수정은 master 전용 */
     listAttendance: (

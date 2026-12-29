@@ -103,6 +103,7 @@ describe('오류 문구', () => {
       'hr_invalid_item', 'hr_item_conflict', 'hr_items_exist', 'hr_not_ready', 'hr_month_not_closed', 'hr_already_confirmed',
       'hr_invalid_statement', 'hr_statement_missing', 'hr_missing_correction_reason', 'hr_invalid_amount',
       'hr_invalid_pay_date', 'hr_record_immutable', 'hr_invalid_schedule_request', 'storage_unavailable',
+      'hr_minutes_changed', 'hr_adjust_unavailable', 'hr_invalid_adjustment',
       'hr_active_suspension', 'hr_replacement_date_unavailable', 'inactive',
     ]
     for (const code of codes) expect(HR_ERROR_TEXT[code]?.endsWith('.'), code).toBe(true)
@@ -323,13 +324,13 @@ const form = (over: Partial<ReviewForm> = {}): ReviewForm => ({
 })
 
 describe('출결 확인 상태', () => {
-  it('상태 15개에 문구가 모두 있다', () => {
-    expect(Object.keys(HR_STATE_LABELS).length).toBe(15)
+  it('상태 17개에 문구가 모두 있다', () => {
+    expect(Object.keys(HR_STATE_LABELS).length).toBe(17)
     expect(HR_STATE_LABELS.auto_staff).toBe('자동 인정 · 담당 입력')
     expect(HR_STATE_LABELS.no_memo).toBe('사유 없는 수정')
   })
 
-  it('확인이 필요한 상태는 10개 — 자동 인정(담당 입력)·보완 완료·옮김·중단은 아니다', () => {
+  it('확인이 필요한 상태는 12개 — 자동 인정(담당 입력)·보완 완료·옮김·중단은 아니다', () => {
     expect(needsCheck('auto_staff')).toBe(false)
     expect(needsCheck('reviewed')).toBe(false)
     expect(needsCheck('rescheduled')).toBe(false)
@@ -338,7 +339,7 @@ describe('출결 확인 상태', () => {
     expect(needsCheck('no_memo')).toBe(true)
     expect(needsCheck('future')).toBe(true)
     expect(needsCheck('stale')).toBe(true)
-    expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsCheck).length).toBe(10)
+    expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsCheck).length).toBe(12)
   })
 
   it('지금 검토할 기록 — 확인 필요에서 아직 오지 않은 날(예정)만 뺀다', () => {
@@ -346,7 +347,7 @@ describe('출결 확인 상태', () => {
     expect(needsReviewNow('no_record')).toBe(true)
     expect(needsReviewNow('stale')).toBe(true)
     expect(needsReviewNow('auto')).toBe(false)
-    expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsReviewNow).length).toBe(9)
+    expect((Object.keys(HR_STATE_LABELS) as Parameters<typeof needsCheck>[0][]).filter(needsReviewNow).length).toBe(11)
   })
 })
 
@@ -383,6 +384,14 @@ describe('검토 입력', () => {
     expect(
       reviewDefault(day({ hrState: 'no_record', status: null, startedAt: null, endedAt: null, method: null, selfRecord: null, minutes: null })),
     ).toMatchObject({ outcome: null, actualStart: '', actualEnd: '', breakMinutes: 0 })
+  })
+
+  it('기본값 — 인정시간만 조정한 행은 빈 시각 대신 본인 기록을 채운다', () => {
+    const latestReview = { outcome: 'worked', workedMinutes: 150, adjustedFromMinutes: 180, actualStart: null, actualEnd: null, breakMinutes: 0 }
+    expect(reviewDefault(day({ hrState: 'stale', latestReview: latestReview as unknown as HrDay['latestReview'] }))).toMatchObject({
+      actualStart: '09:00',
+      actualEnd: '12:00',
+    })
   })
 
   it('기본값 — 출근 누락(퇴근만 있음)은 결과 없이 본인 퇴근 시각만 채운다', () => {

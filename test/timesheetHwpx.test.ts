@@ -1,36 +1,47 @@
 import { describe, expect, it } from 'vitest'
-import { buildPersonSheet, defaultRules, type DayRecord } from '../app/features/timesheet/calc'
+import { buildPersonSheet, dayLine, plannedLine, type DayLine } from '../app/features/timesheet/calc'
 import { buildTimesheetHwpx, buildTimesheetSection, setCell, zipStore } from '../app/features/timesheet/hwpx'
 import { TEXT_FILES } from '../app/features/timesheet/hwpxTemplate'
 import { buildPayslipSheet } from '../app/features/timesheet/xlsx'
 import * as tpl from '../app/features/timesheet/xlsxTemplate'
+import type { HrDay } from '../app/types/hr'
 
-const rules = { ...defaultRules('2026-12', '2026-12-23', '청춘식당 근무지'), today: '2026-12-21' }
-const rec = (date: string, inT: string | null, outT: string | null): DayRecord => ({
-  shiftId: date,
-  date,
-  plannedStart: '06:30',
-  plannedEnd: '10:30',
-  startedAt: inT ? `${date}T${inT}:00+09:00` : null,
-  endedAt: outT ? `${date}T${outT}:00+09:00` : null,
-  status: inT ? 'present' : 'absent',
-  method: 'qr',
-  memo: null,
-  edited: false,
-})
+const rec = (date: string): DayLine =>
+  dayLine(
+    {
+      id: date,
+      directoryId: 'd',
+      workDate: date,
+      plannedStart: '06:30:00',
+      plannedEnd: '10:30:00',
+      status: date === '2026-12-09' ? 'absent' : 'present',
+      startedAt: `${date}T06:25:00+09:00`,
+      endedAt: `${date}T10:31:00+09:00`,
+      method: 'qr',
+      memo: null,
+      hrState: date === '2026-12-09' ? 'marked_absent' : 'auto',
+      minutes: date === '2026-12-09' ? null : 240,
+      plannedMinutes: 240,
+      latestReview: null,
+    } as unknown as HrDay,
+    { today: '2026-12-21', nowMinutes: 720 },
+  )
 const days = ['01', '02', '03', '04', '07', '08', '09', '10', '11', '14', '15', '16', '17', '18', '21']
+const next = ['22', '23', '24', '28', '29', '30', '31']
 const sheet = (name: string) =>
   buildPersonSheet(
-    { directoryId: name, name, records: days.map((d) => (d === '09' ? rec(`2026-12-${d}`, null, null) : rec(`2026-12-${d}`, '06:25', '10:31'))), weekdays: [1, 2, 3, 4, 5] },
-    '2026-12',
-    rules,
+    {
+      directoryId: name,
+      name,
+      lines: [...days.map((d) => rec(`2026-12-${d}`)), ...next.map((d) => plannedLine({ workDate: `2026-12-${d}`, plannedStart: '06:30', plannedEnd: '10:30' }, 0))],
+    },
+    10500,
   )
 const input = (n: number) => ({
   sheets: Array.from({ length: n }, (_, i) => sheet(`참여자${i + 1}`)),
   month: '2026-12',
   orgName: '청춘식당',
   workContent: { am: '오전조 근무', pm: '오후조 근무' },
-  plannedAfter: '2026-12-21',
 })
 const texts = (xml: string) => [...xml.matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map((m) => m[1])
 
@@ -66,10 +77,10 @@ describe('출근부 hwpx', () => {
     expect(t).toContain('06:30~10:30')
     expect(t).toContain('/') // 12/9 결근
     expect(t.join('')).not.toContain('(예정)') // 아직 오지 않은 날에도 붙이지 않는다
-    expect(t).not.toContain('오전반') // 반이 하나뿐이면 반 이름을 적지 않는다
+    expect(t).not.toContain('오전반') // 비고는 서식대로 빈칸
     expect(x.match(/<hp:pic /g)!.length).toBe(2) // 쪽마다 기관 로고
     expect(x.match(/<hp:footer /g)!.length).toBe(1)
-    expect(t).toContain(`${s.workedDays}일/49시간`)
+    expect(t).toContain('21일/84시간') // 실제 14일 + 예정 7일
     expect(t).toContain('1일')
     expect(t.join('')).not.toContain('케이터링')
   })
@@ -107,5 +118,8 @@ describe('임금명세서 xlsx', () => {
     expect(drawing.match(/<xdr:oneCellAnchor>/g)!.length).toBe(2)
     expect(drawing).toContain('<xdr:row>52</xdr:row>')
     expect(printArea).toBe('급여명세서!$A$2:$F$56')
+    // 예정 근무는 시간에만 들어가고 문구는 적지 않는다
+    expect(sheet).toContain('84시간 * 10,500원')
+    expect(sheet).not.toContain('예정')
   })
 })
