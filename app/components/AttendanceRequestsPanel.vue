@@ -11,6 +11,7 @@ const api = useDboAdmin()
 const toast = useToast()
 const { me } = useAdminRole()
 const pending = useAttendanceRequestCount()
+const { trackAction } = useAnalytics()
 
 const rows = ref<AttendanceRequestItem[]>([])
 const total = ref(0)
@@ -112,6 +113,7 @@ async function submitDecision() {
     if (d.action === 'approve') await api.approveAttendanceRequest(d.item.id, note)
     else await api.rejectAttendanceRequest(d.item.id, note)
     toast.add({ title: d.action === 'approve' ? '확정했습니다. 출결 기록이 바뀌었습니다.' : '반려했습니다.', color: 'success' })
+    trackAction('request', d.action)
     decision.value = null
   } catch (e) {
     // 창을 닫지 않는다 — 확정이 끝나지 않음(approve_incomplete) 같은 안내가 잠깐 뜨고 사라지지 않게

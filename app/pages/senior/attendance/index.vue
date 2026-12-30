@@ -24,6 +24,7 @@ const toast = useToast()
 const { setHeader } = useAdminHeader()
 const { me } = useAdminRole()
 setHeader('출퇴근 기록')
+const { trackAction } = useAnalytics()
 
 const rows = ref<AttendanceShift[]>([])
 const total = ref(0)
@@ -203,6 +204,7 @@ async function loadWorksites() {
 function search() {
   page.value = 1
   lq.commit()
+  trackAction('attendance', 'search')
   return load()
 }
 
@@ -393,6 +395,7 @@ async function submitEdit() {
       expectedUpdatedAt: editVersion.value,
     })
     toast.add({ title: '출결 기록을 저장했습니다.', color: 'success' })
+    trackAction('attendance', 'edit')
     editOpen.value = false
     load()
   } catch (e: any) {
@@ -459,6 +462,7 @@ async function submitBulkEdit() {
       done: result.done.length,
       failed: failureLines(result.failed, attendanceRowName, (e) => bulkEditErrorMessage(e) ?? dboErrorMessage(e)),
     }
+    trackAction('attendance', 'bulk_edit')
   } finally {
     bulkRunning.value = false
   }
@@ -498,6 +502,7 @@ async function submitDelete() {
     await api.deleteAttendance(target.id, deleteReason.value.trim())
     toast.add({ title: '출결 기록을 삭제했습니다.', color: 'success' })
     if (deleteTarget.value === target) deleteOpen.value = false
+    trackAction('attendance', 'delete')
     load()
   } catch (e: any) {
     // 창을 닫지 않는다. 적은 사유가 그대로 남아 있어야 다시 시도할 수 있다
@@ -549,6 +554,7 @@ async function submitBulkDelete() {
         bulkDeleteErrorMessage(e) ?? dboErrorMessage(e, '출결을 삭제하지 못했습니다.'),
       ),
     }
+    trackAction('attendance', 'bulk_delete')
   } finally {
     bulkRunning.value = false
   }
@@ -579,6 +585,7 @@ function openRequest(row: AttendanceShift) {
   }
   requestTarget.value = row
   requestOpen.value = true
+  trackAction('attendance', 'request_adjustment')
 }
 
 /* 엑셀 — 조회 조건 전체를 100건씩 순회해 모은다 */
@@ -652,6 +659,7 @@ async function exportExcel() {
       return
     }
     downloadExcel(`출퇴근기록_${lq.committedOf('from')}_${lq.committedOf('to')}`, all.map(toExcelRow), EXCEL_COLUMNS)
+    trackAction('attendance', 'download_excel')
   } catch (e: any) {
     toast.add({ title: '엑셀 내보내기 실패', description: dboErrorMessage(e), color: 'error' })
   } finally {

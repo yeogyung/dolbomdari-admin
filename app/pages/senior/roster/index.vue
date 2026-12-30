@@ -36,6 +36,7 @@ const supabase = useSupabase()
 const toast = useToast()
 const { me } = useAdminRole()
 useAdminHeader().setHeader('근무표')
+const { trackAction } = useAnalytics()
 
 // 근무지·보기·기준 날은 주소에 담는다 — 다른 화면에 다녀와도 그대로다
 const lq = useListQuery({ worksite: '', view: 'week', at: '', tab: 'roster', hrWorksite: '', hrMonth: '' })
@@ -257,6 +258,7 @@ async function save() {
       editing.value = false
       active.value = null
     }
+    trackAction('roster', 'save')
   } finally {
     saving.value = false
     progress.value = null
@@ -429,6 +431,7 @@ async function submitAssign() {
     }
     toast.add({ title: '배정을 저장했습니다.', color: 'success' })
     assignOpen.value = false
+    trackAction('roster', 'assign_save')
     load()
   } catch (e) {
     assignError.value = assignmentSaveError(e) ?? {
@@ -447,6 +450,7 @@ async function removeAssign(row: RosterRow) {
   try {
     await api.deleteAssignment(row.assignmentId)
     toast.add({ title: '배정을 지웠습니다.', color: 'success' })
+    trackAction('roster', 'assign_delete')
     load()
   } catch (e) {
     toast.add({ title: '배정을 지우지 못했습니다.', description: dboErrorMessage(e), color: 'error' })
