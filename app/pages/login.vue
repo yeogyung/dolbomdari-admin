@@ -284,7 +284,7 @@ function backToPhone() {
             로그인
           </UButton>
           <UButton block variant="ghost" color="neutral" :disabled="loading" @click="backToPhone">
-            번호 다시 입력
+            전화번호 다시 입력
           </UButton>
         </form>
       </div>

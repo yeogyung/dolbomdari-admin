@@ -4,7 +4,7 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   // 내부 어드민 도구 — SPA 모드로 세션(localStorage) 처리를 단순화 (서버 API는 Nitro로 계속 동작)
   ssr: false,
-  modules: ['@nuxt/ui'],
+  modules: ['@nuxt/ui', 'nuxt-gtag'],
   css: ['~/assets/css/main.css'],
   // 아토믹 3단계 구조 — 폴더 프리픽스 없이 컴포넌트명 그대로 사용 (<AppButton> 등)
   components: [{ path: '~/components', pathPrefix: false }],
@@ -38,5 +38,10 @@ export default defineNuxtConfig({
       supabaseAnonKey: '',
       linkBaseUrl: 'https://link.carebridges.kr',
     },
+  },
+  gtag: {
+    id: process.env.NUXT_PUBLIC_GA_MEASUREMENT_ID,
+    // enabled: true,
+    enabled: process.env.NODE_ENV === 'production'
   },
 })
