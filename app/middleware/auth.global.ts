@@ -58,6 +58,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo({ path: '/login', query: { denied: String(Date.now()) } })
   }
 
+  const { setUserContext } = useAnalytics()
+  setUserContext(role.role, role.worksiteId ?? undefined)
+
   // 롤마다 들어갈 수 있는 화면은 `roleAllows` 한 곳에서 정한다(테스트로 고정).
   // - 대시보드·리포트는 전체 집계 화면이라 master 와, 맡은 근무지로 좁혀 보는 담당자만 연다(결정 D4).
   //   수요처·기관 관리자에게는 목록에서 막아 둔 규모를 숫자로 되돌려 주는 셈이 된다.
