@@ -24,6 +24,18 @@ export type RosterRow = {
   cells: RosterCell[]
 }
 
+/** 출퇴근 기록 엑셀용. 대체 근무는 배정이 없고, 먼 날은 아직 근무 행이 없을 수 있다. */
+export type PlannedRosterRow = {
+  assignmentId: string | null
+  shiftId: string | null
+  directoryId: string
+  name: string
+  phone: string | null
+  workDate: string
+  plannedStart: string
+  plannedEnd: string
+}
+
 export type Roster = {
   worksite: { id: string; name: string }
   from: string
@@ -32,6 +44,7 @@ export type Roster = {
   canEdit: boolean
   holidays: string[]
   rows: RosterRow[]
+  plannedRows?: PlannedRosterRow[]
 }
 
 /** 바꿀 내용. revert 는 그날을 배정대로 되돌린다 */

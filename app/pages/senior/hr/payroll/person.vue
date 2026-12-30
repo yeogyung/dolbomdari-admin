@@ -84,13 +84,20 @@ const dayColumns: Column[] = [
   { key: 'minutes', label: '인정 분', align: 'right' },
 ]
 
-/** 인정에 쓴 시각 — 보완했으면 보완 시각(휴게 포함), 자동 인정이면 출결 시각, 옮김·중단은 그 문구 */
+/** 인정에 쓴 시각 — 보완했으면 보완 시각(휴게 포함), 자동 인정이면 예정 시각(2026-11 까지는 출결 시각), 인정시간만 조정했으면 전후 분, 옮김·중단은 그 문구 */
 function checkedTime(d: HrDay): string {
   const r = d.latestReview
   if (d.hrState === 'reviewed' && r) {
+    // 출근부에서 인정시간만 조정한 날 — 실제 시각이 없다
+    if (r.adjustedFromMinutes != null) {
+      const diff = r.workedMinutes - r.adjustedFromMinutes
+      return diff ? `인정시간 조정 ${r.adjustedFromMinutes}분 → ${r.workedMinutes}분` : '예정 시간대로 인정'
+    }
     if (!r.actualStart || !r.actualEnd) return HR_OUTCOME_LABELS[r.outcome]
     return `${r.actualStart.slice(0, 5)} – ${r.actualEnd.slice(0, 5)}${r.breakMinutes ? ` · 휴게 ${r.breakMinutes}분` : ''}`
   }
+  // 2026년 12월부터는 찍힌 시각이 아니라 예정 근무시간을 인정한다
+  if ((d.hrState === 'auto' || d.hrState === 'auto_staff') && d.plannedMinutes != null) return `예정 ${hhmm(d.plannedStart)} – ${hhmm(d.plannedEnd)}`
   if (d.hrState === 'auto' || d.hrState === 'auto_staff') return `${fmtClock(d.startedAt)} – ${fmtClock(d.endedAt)}`
   if (d.hrState === 'rescheduled' || d.hrState === 'suspended') return HR_STATE_LABELS[d.hrState]
   return '—'

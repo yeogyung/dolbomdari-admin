@@ -2,6 +2,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { downloadExcel, type ExcelColumn } from '~/utils/excel'
+import { attendanceExportRange, loadPlannedAttendance, withPlannedAttendance } from '~/utils/attendanceExcel'
+import { fetchAllPages } from '~/utils/paging'
 import type { Column } from '~/types/table'
 import type { AttendanceChange, AttendanceShift, AttendanceSummary, Program, Worksite } from '~/types/dbo'
 import type { AttendanceDisplay } from '~/utils/attendanceState'
@@ -630,35 +632,63 @@ function toExcelRow(row: AttendanceShift) {
   }
 }
 
+// 날짜·검색어는 마지막으로 조회한 값으로 고정한다. 팝업을 열 때마다 기본 다운로드로 시작한다.
+function currentExportQuery() {
+  return {
+    today: todaySeoul(),
+    from: lq.committedOf('from'),
+    to: lq.committedOf('to'),
+    q: lq.committedOf('q'),
+    sort: sortKey.value,
+    worksiteId: worksiteId.value || undefined,
+    programId: programId.value,
+    display: (display.value || undefined) as AttendanceDisplay | undefined,
+  }
+}
+const exportOpen = ref(false)
+const includePlanned = ref(false)
+const exportQuery = ref(currentExportQuery())
+const exportRange = computed(() => {
+  const { from, to, today } = exportQuery.value
+  return attendanceExportRange(from, to, today, includePlanned.value)
+})
+const invalidExportRange = computed(() => includePlanned.value && exportRange.value.from > exportRange.value.to)
+const exportDateLabel = (date: string) => date.replaceAll('-', '. ') + '.'
+
+function openExport() {
+  exportQuery.value = currentExportQuery()
+  includePlanned.value = false
+  exportOpen.value = true
+}
+
 async function exportExcel() {
+  if (exporting.value || invalidExportRange.value) return
+  const { today, ...query } = exportQuery.value
+  const { from, to, plannedFrom } = exportRange.value
+  exportOpen.value = false
   await startExport()
   try {
-    const all: AttendanceShift[] = []
-    let p = 1
-    // size 상한이 100이므로 페이지를 순회한다
-    for (;;) {
-      const res = await api.listAttendance({
-        page: p,
-        size: 100,
-        q: lq.committedOf('q'),
-        sort: sortKey.value,
-        from: lq.committedOf('from'),
-        to: lq.committedOf('to'),
-        worksiteId: worksiteId.value || undefined,
-        programId: programId.value,
-        display: (display.value || undefined) as AttendanceDisplay | undefined,
-      })
-      all.push(...res.items)
-      // 「수정 이력」 칸도 목록과 같은 기준으로 채운다. 이 페이지 몫의 이력을 함께 읽는다
-      for (const [id, list] of await loadChanges(res.items)) changesByShift.value.set(id, list)
-      if (all.length >= res.total || !res.items.length) break
-      p++
+    const all = await fetchAllPages<AttendanceShift>(async (page, size) => {
+      const res = await api.listAttendance({ ...query, to, page, size })
+      // 수정 이력은 기존 출결에만 필요하다.
+      const items = plannedFrom ? res.items.filter((r) => r.work_date <= today || attendanceOf(r)) : res.items
+      for (const [id, list] of await loadChanges(items)) changesByShift.value.set(id, list)
+      return res
+    }, (r) => r.id)
+    let output
+    if (plannedFrom) {
+      // 실제 기록이 한 건도 없는 근무지도 있으므로 출결 목록에서 근무지를 추리지 않는다.
+      const sites = query.worksiteId && worksites.value.length ? worksites.value : await api.listAllWorksites()
+      const plans = await loadPlannedAttendance(sites, { ...query, from: plannedFrom, to, today }, api.roster)
+      output = withPlannedAttendance(all, plans, today, toExcelRow, query.sort)
+    } else {
+      output = all.map(toExcelRow)
     }
-    if (!all.length) {
+    if (!output.length) {
       toast.add({ title: '내보낼 기록이 없습니다.', color: 'warning' })
       return
     }
-    downloadExcel(`출퇴근기록_${lq.committedOf('from')}_${lq.committedOf('to')}`, all.map(toExcelRow), EXCEL_COLUMNS)
+    downloadExcel(`출퇴근기록_${from}_${to}`, output, EXCEL_COLUMNS)
     trackAction('attendance', 'download_excel')
   } catch (e: any) {
     toast.add({ title: '엑셀 내보내기 실패', description: dboErrorMessage(e), color: 'error' })
@@ -734,11 +764,35 @@ onMounted(() => {
         color="neutral"
         icon="i-lucide-download"
         :loading="exporting"
-        @click="exportExcel"
+        @click="openExport"
       >
         엑셀 다운로드
       </AppButton>
     </Teleport>
+
+    <AppModal v-model:open="exportOpen" title="엑셀 다운로드" width="max-w-[428px]">
+      <div class="-mt-2 grid gap-[9px] text-[13px] tracking-[-0.025em]">
+        <label class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-ink">
+          <input v-model="includePlanned" type="checkbox" class="size-5 cursor-pointer appearance-auto accent-brand-500" />
+          월말까지 예정 근무 포함
+        </label>
+        <p v-if="invalidExportRange" role="alert" class="text-down">조회 시작일이 이번 달 말일보다 늦습니다. 시작일을 변경해 주세요.</p>
+        <p v-else aria-live="polite" class="flex flex-wrap items-center justify-between gap-1 text-[#465775]">
+          다운로드 기간
+          <span class="font-semibold tabular-nums text-ink">
+            {{ exportRange.from ? exportDateLabel(exportRange.from) : '처음' }} – {{ exportRange.to ? exportDateLabel(exportRange.to) : '전체' }}
+          </span>
+        </p>
+        <div v-if="exportRange.plannedFrom" class="flex items-start gap-2 rounded-[10px] bg-[#fff6df] px-3 py-[11px] leading-[1.6] text-[#77470b]">
+          <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+          <span>예정 근무가 포함됩니다. 월말 정산 전 실제 근무 내역과 변경사항을 다시 확인해 주세요.</span>
+        </div>
+      </div>
+      <template #footer>
+        <AppButton variant="outline" color="neutral" @click="exportOpen = false">취소</AppButton>
+        <AppButton :disabled="invalidExportRange" :loading="exporting" @click="exportExcel">다운로드</AppButton>
+      </template>
+    </AppModal>
 
     <!-- 조회 조건 -->
     <AppCard>

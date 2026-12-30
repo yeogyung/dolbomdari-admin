@@ -1,0 +1,30 @@
+/* 서식: A4, 여백 위 40pt · 옆 28.34pt · 아래 28.34pt */
+.af-page {
+  position: relative; box-sizing: border-box; width: 210mm; height: 296.5mm; padding: 40pt 28.34pt 0;
+  background: #fff; color: #000; line-height: 1.2;
+  font-family: 'NanumSquareExtraBold', 'NanumSquare ExtraBold', '나눔스퀘어 ExtraBold', 'NanumSquare', '나눔스퀘어', 'Noto Sans KR', sans-serif;
+  font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.af-page .af-title { height: 33.5pt; margin: 0; font-size: 20pt; font-weight: inherit; text-align: center; }
+.af-page .af-table { width: 533.35pt; table-layout: fixed; border-collapse: collapse; font-size: 15pt; letter-spacing: -0.03em; }
+.af-page td { border: 0.12mm solid #000; padding: 0 3.4pt; text-align: center; vertical-align: middle; }
+/* 장평 95% */
+.af-page td > span { display: inline-block; transform: scaleX(0.95); }
+.af-page td.af-head { border-top-width: 0.3mm; background: #e8e8e8; text-align: left; white-space: nowrap; }
+.af-page td.af-head > span, .af-page td.af-left > span { transform-origin: left; }
+.af-page td.af-head > span { padding-left: 1em; letter-spacing: 0.1em; }
+.af-page td.af-dash { border-right-style: dashed; }
+.af-page td.af-dash + td { border-left-style: dashed; }
+/* 브라우저는 3px 부터 두 줄로 그린다 */
+.af-page tr:first-child > td { border-bottom: 3px double #000; }
+.af-page tr:nth-child(2) > td { border-top: 3px double #000; }
+.af-page tr:last-child > td, .af-page td[rowspan='2'][colspan='2'] { border-bottom-width: 0.3mm; }
+/* 서식은 표의 왼쪽·오른쪽 끝 선이 없다 */
+.af-page .af-table { border-style: solid hidden; border-width: 0.3mm; border-color: #000; }
+.af-page .af-bold { font-family: 'NanumSquare', '나눔스퀘어', 'Noto Sans KR', sans-serif; font-weight: 700; }
+.af-page .af-note { color: #00f; }
+.af-page td.af-left { text-align: left; }
+.af-page .af-logo { position: absolute; top: 772.6pt; left: 438pt; width: 122.67pt; height: 40.61pt; }
+@media print {
+  .af-page:not(:last-child) { break-after: page; }
+}
